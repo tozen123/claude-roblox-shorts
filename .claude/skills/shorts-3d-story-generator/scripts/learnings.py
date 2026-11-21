@@ -36,6 +36,7 @@ LESSONS = DATA_DIR / "lessons.md"
 CURATED = [
     "Story length: size the script with the learned WPM below, not the 215 WPM reference. ElevenLabs reads ~166 WPM; Stage 3 stretches it to ~195 at most (cap x1.18). 448 words became 139 s.",
     "Keep sentences short (mean 6-8 words): long sentences slow the voice and get split into long, static-feeling shots.",
+    "Pick the story shape from all 15 references (story_archetypes.py); do not default to the Never Let Go tragedy. Most references are first person, triumphant or twist endings.",
     "Every beat needs a visible action (anim, prop, fx or UI); narration-only beats render as talking heads.",
     "Say the numbers/names you want emphasised: digits and character names get bigger captions automatically.",
     "The word 'love' and a crowd_cheer SFX spawn hearts; impact spawns a shockwave + camera shake; magic_chime spawns a burst on the number tag. Use them on purpose, not on every beat.",

@@ -158,6 +158,23 @@ def template_story(prompt: str, target_seconds: float, seed: int) -> dict:
 # ------------------------------------------------------------------ validation
 
 
+SHAPE_HINTS = [
+    ("pov_chaos", r"\bi (woke|became|traveled|travelled)\b|\btime travel|\bhistory\b|\bin \d{3,4}\b"),
+    ("the_warning", r"\bevery \d+ years\b|\bonce (a|every)\b|\bfestival\b|\btide\b|\beclipse\b"),
+    ("dark_twist", r"\bgame\b|\bmuseum\b|\bheist\b|\btrap\b|\bstuck\b"),
+    ("secret_origin", r"\bforbidden\b|\bnever cross\b|\bline\b|\bmother\b|\bfather\b|\breal (mom|dad|parent)"),
+    ("tragic_sacrifice", r"\bshare|\bhalf\b|\bgive (away|up)\b|\btrade\b|\bsacrific"),
+    ("hidden_truth", r"\bmonster\b|\bchase|\bcurse|\bhaunt|\bpicks\b|\bghost\b"),
+    ("underdog_gift", r"\bexcept\b|\bworst\b|\bweakest\b|\buseless\b|\bno power|\bpowerless\b|\bwithout (one|a power)"),
+]
+
+
+def suggest_archetype(prompt: str) -> str:
+    low = prompt.lower()
+    hits = [k for k, rx in SHAPE_HINTS if re.search(rx, low)]
+    return "underdog_gift" if "underdog_gift" in hits else (hits[0] if hits else "underdog_gift")
+
+
 def validate(story: dict) -> tuple[list[str], list[str], dict]:
     errors, warns = [], []
     beats = story.get("beats", [])
@@ -169,9 +186,18 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     for c in story.get("characters", []):
         if c.get("hairStyle", "short") not in C.HAIR:
             errors.append(f"character {c['id']}: hairStyle must be one of {C.HAIR}")
+    import story_archetypes as SA
+    arch = story.get("archetype")
+    if arch not in SA.ARCHETYPES:
+        errors.append(f"set \"archetype\" to one of {list(SA.ARCHETYPES)} (run story_archetypes.py; pick the shape that fits the premise)")
+        arch = "underdog_gift"
+    A = SA.ARCHETYPES[arch]
     first = beats[0]["text"].strip().lower()
-    if not re.match(r"in this (town|world)\b", first):
-        errors.append('beat 1 must open with "In this town, ..." or "In this world, ..." at 0.0s')
+    if arch == "pov_chaos":
+        if not re.match(r"i (woke|traveled|travelled|became|was)\b", first):
+            warns.append('pov_chaos usually opens cold in first person ("I woke up ...")')
+    elif not re.match(r"in this (town|world)\b", first):
+        (warns if arch == "dark_twist" else errors).append('beat 1 must open with the rule: "In this world, ..." / "In this town, ..." at 0.0s')
     acts = [b.get("act") for b in beats]
     if any(a not in (1, 2, 3, 4, 5) for a in acts) or acts != sorted(acts):
         errors.append("every beat needs act 1-5 and acts must be in ascending order")
@@ -216,23 +242,28 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     import learnings  # calibrated pace from previous generations with this voice
     wpm, n_runs = learnings.effective_wpm()
     est = total / wpm * 60
-    if not (C.MIN_SECONDS <= est <= C.MAX_SECONDS):
-        errors.append(f"estimated runtime {est:.0f}s is outside {C.MIN_SECONDS}-{C.MAX_SECONDS}s ({total} words at {wpm:.0f} WPM learned for this voice; aim for {int(wpm * 105 / 60)}-{int(wpm * 130 / 60)} words)")
+    lo_s, hi_s = A["seconds"]
+    if not (lo_s * 0.9 <= est <= hi_s * 1.1):
+        errors.append(f"estimated runtime {est:.0f}s is outside {lo_s}-{hi_s}s for {arch} ({total} words at {wpm:.0f} WPM learned for this voice; "
+                      f"aim for {int(wpm * lo_s / 60)}-{int(wpm * hi_s / 60)} words)")
     cum, shares = 0, {}
     for a in range(1, 6):
         shares[a] = counts[a] / total
         cum += counts[a]
-        if a < 5 and abs(cum / total - C.ACT_BOUNDARIES[a - 1]) > C.ACT_TOLERANCE:
-            warns.append(f"act {a} ends at {cum / total:.0%} of the script (target {C.ACT_BOUNDARIES[a - 1]:.0%} ±{C.ACT_TOLERANCE:.0%})")
-    # hook: rule + at least two micro-examples + catch inside act 1
-    if sum(1 for b in beats if b.get("act") == 1) < 4:
-        warns.append("act 1 should have >= 4 beats: rule, two micro-examples, the irreversible catch")
+        bounds = SA.cumulative(arch)
+        if a < 5 and abs(cum / total - bounds[a - 1]) > C.ACT_TOLERANCE:
+            warns.append(f"act {a} ends at {cum / total:.0%} of the script ({arch} target {bounds[a - 1]:.0%} ±{C.ACT_TOLERANCE:.0%})")
+    if arch != "pov_chaos" and sum(1 for b in beats if b.get("act") == 1) < 3:
+        warns.append("act 1 should have >= 3 beats: the rule, how it works, 2-3 specific proofs")
+    found, missing = SA.device_report(story)
+    if len(found) < 7:
+        warns.append(f"only {len(found)}/12 reference craft devices; consider: {', '.join(missing)} (story_archetypes.py lists them)")
     hook_words = len(C.words_of(beats[0]["text"]))
     if hook_words > 20:
         warns.append(f"hook sentence is {hook_words} words; references land the rule in <= 3.5s (~12-16 words)")
     if story.get("draft_quality") == "template":
         warns.append("this is the unedited TEMPLATE scaffold — rewrite the beats so the rule's own mechanics drive every act")
-    stats = {"words": total, "est_seconds": round(est, 1), "pace_wpm": round(wpm), "pace_runs": n_runs, "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
+    stats = {"archetype": arch, "devices": found, "words": total, "est_seconds": round(est, 1), "pace_wpm": round(wpm), "pace_runs": n_runs, "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
              "beats": len(beats)}
     return errors, warns, stats
 
@@ -244,6 +275,12 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
     L.append("=" * 72)
     L.append(f"Prompt        : {story.get('prompt', '')}")
     L.append(f"Hook (0.0s)   : {story['beats'][0]['text']}")
+    import story_archetypes as SA
+    arch = stats.get("archetype") or story.get("archetype")
+    A = SA.ARCHETYPES.get(arch or "", None)
+    if A:
+        L.append(f"Story shape   : {arch} — {A['title']} (like: {', '.join(A['refs'])})")
+        L.append(f"Craft devices : {len(stats.get('devices', []))}/12 — {', '.join(stats.get('devices', []))}")
     L.append(f"Word count    : {stats.get('words')}   |  Pace: {stats.get('pace_wpm', C.TARGET_WPM)} WPM "
              f"({'learned from ' + str(stats.get('pace_runs')) + ' run(s)' if stats.get('pace_runs') else 'prior'} for this voice)")
     m, s = divmod(int(round(stats.get("est_seconds", 0))), 60)
@@ -252,7 +289,8 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
     L.append("")
     for act in range(1, 6):
         share = stats.get("act_share", {}).get(act, 0)
-        L.append(f"--- ACT {act} — {C.ACT_NAMES[act]}  [{stats.get('act_words', {}).get(act, 0)} words, {share:.0%}]")
+        name = A["acts"][act - 1].split(":")[0].title() if A else C.ACT_NAMES[act]
+        L.append(f"--- ACT {act} — {name}  [{stats.get('act_words', {}).get(act, 0)} words, {share:.0%}]")
         for b in story["beats"]:
             if b.get("act") == act:
                 L.append(f"    {b['text']}")
@@ -287,6 +325,8 @@ def main() -> int:
     ap.add_argument("--workdir", type=Path, help="output folder (default: ./shorts-output/<slug>)")
     ap.add_argument("--target-seconds", type=float, default=C.TARGET_SECONDS)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--template", action="store_true",
+                    help="with --prompt: also write the old tragic_sacrifice scaffold (otherwise only the shape catalogue is printed)")
     ap.add_argument("--from-draft", type=Path, help="import a Claude-authored story JSON, validate it, write story.json")
     ap.add_argument("--show", action="store_true", help="re-print the approval card for the existing story.json")
     ap.add_argument("--approve", action="store_true", help="record the user's explicit approval (run only after they say yes)")
@@ -317,8 +357,18 @@ def main() -> int:
         story.pop("draft_quality", None)
     elif a.show:
         story = C.load_json(sp)
+    elif a.prompt and not a.template:
+        import story_archetypes as SA
+        sug = suggest_archetype(a.prompt)
+        print(f"[story] workdir: {wd}\n[story] suggested shape: {sug} (judge for yourself)\n")
+        print(SA.catalogue())
+        print()
+        print(SA.detail(sug))
+        print(f"\n[story] Write {wd / 'story_draft.json'} (with \"archetype\"), then run --from-draft.")
+        return 0
     elif a.prompt:
         story = template_story(a.prompt, a.target_seconds, a.seed)
+        story["archetype"] = "tragic_sacrifice"
     else:
         ap.error("give --prompt, --from-draft, --show or --approve")
         return 2

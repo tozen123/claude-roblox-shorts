@@ -88,22 +88,35 @@ Measured on the formula videos. The structure is identical across them; only the
 
 ---
 
-## 3. The 5-Act story formula and why it works
+## 3. Story shapes across the whole corpus (not one formula)
 
-Act boundaries in ★, measured from word timestamps: **0–12.7 % / 12.7–30 % / 30–48 % / 48–70 % / 70–100 %**.
-The pipeline validates against the brief's targets (**12 / 32 / 55 / 78 %**, ±7 %).
+All 15 transcripts were read for structure (paraphrased here, never copied). They share an opening
+and a toolbox, but the middles and endings follow **seven shapes**. The skill used to hard-code ★'s
+tragedy; it now asks the writer to pick a shape (`scripts/story_archetypes.py`, validated by Stage 1).
 
-| Act | Share | Beats (reference pattern) | Psychology |
+| Shape | References | Spine | Ending |
 |---|---|---|---|
-| **1. Town rule and micro-examples** | 0–12 % | Rule → two everyday examples → irreversible catch. | Teaches a *game* in 10 s, so the viewer can predict consequences and feels clever. The catch creates dread. |
-| **2. The duo and the sacred ritual** | 12–32 % | Two inseparable characters (best friends, siblings, parent and child). The rule hits one of them unusually hard. A recurring **place + time + object** ritual (top of the old water tower, every night, two hot drinks). Two or three wholesome loyalty moments, often a little funny, and a spoken promise. | The ritual is an emotional anchor that the ending mirrors. A specific object (two cups) is more powerful than a feeling. |
-| **3. Pressure, temptation and the fatal choice** | 32–55 % | Peers mock the bond. One friend drifts (hallway, then street, then the spot). Selfish want. The direct ask ("give me yours"). A one-line refusal-turned-yes. The giver sacrifices out of love; a visible transfer (gold light / orbs). | The giver loses more than the taker gains. The promise made here ("every night") is the one that will be broken. |
-| **4. Popularity versus quiet isolation** | 55–78 % | Montage of the taker's new status (crowd cheering, news, LIVE, name screamed). Then the count-down of broken promises: NIGHT 1 (comes), NIGHT 2 (late), NIGHT 3 (doesn't come). The giver keeps the ritual alone with two of the object; the other one goes cold. | Sharp tonal contrast. The repeated badge structure makes the viewer count along. |
-| **5. Tragic irony and the callback** | 78–100 % | Storm night. Phone buzzes, ignored (twice in ★). A gentle text ("it's okay if you can't come"). Crisis where *the very thing given away* would have saved them. Explicitly say that a little would have been enough. Too late. Final image: the survivor alone at the same spot with the same two objects, and the closing line repeats the Act 2 detail. | Irony payoff ("half would have been enough") turns the rule into the weapon. The mirrored final shot loops the story; viewers rewatch and share. |
+| `underdog_gift` | Everyone Can Fly, Animal Powers (snail), Water And Fire (mud), Pets → Ghosts (goldfish) | everyone has a gift; the hero's is the worst; nickname + bully; mentor's cryptic line; crisis where every strong gift fails one by one; "anyone except me"; the weak gift's one odd property saves the bully/town | warm triumph; "Nobody called me X again"; "Now, every…" ritual; last line flips the rule |
+| `hidden_truth` | Headless Horseman, School Monster, Mr. Smiles | a feared thing singles the hero out; clues planted as a plain list ("always warm, never cracked"); uncanny chase; the clue clicks and the threat is reframed | the threat becomes an ally; wry closer |
+| `secret_origin` | Blue Line | forbidden line; the kid's odd habits and body clues; a friend in danger beyond the line; crossing reveals who they are (and the lost parent) | belonging; the hiding habit dropped |
+| `the_warning` | Ocean Pulls Back | rare joyful event; "here's the weird part" omen; mocked hobby + heirloom; the hobby detects the danger; alarm; mass escape | everyone counted safe; heirloom honoured |
+| `tragic_sacrifice` | ★ Never Let Go | shared gift; duo ritual; selfish ask; transfer; NIGHT 1/2/3 drift; storm, ignored call; "would have been enough" | tragic callback to the ritual |
+| `dark_twist` | Never Sleep With A Controller, Night Exhibits | expert guide/crew; one small wrongness; the goal; the wrongness clicks (villain or unreliable narrator) | eerie, short cold last line |
+| `pov_chaos` | Roman Soldier, WWI Soldier, Titanic (40–55 s) | "I woke up…" in history; an order; panicked opposite; accident chain; accidental hero (or fate refuses to change) | punchline or cliffhanger |
 
-**Ending variants in the corpus.** Tragic irony (★, the default for this skill) versus *twist
-triumph* (v07, v13, v15: the "weakness" turns out to be the solution, and the closing line re-states
-the rule with a loophole). The planner supports both; the validator only checks the 5-act scaffold.
+**Voice.** 13 of 15 are first person ("Me? I…", "My name is…"); only ★ and the school-monster cut
+are third person. Sentences are 3–9 words; Act 1 is funny even in sad stories.
+
+**Craft devices reused across shapes** (Stage 1 reports how many a script uses; aim for 7+ of 12):
+the rule hook; "You see," explainer; 2–3 specific comic proofs with names/numbers; "But here's the
+weird part"; the self-intro; the nickname ("Now everyone calls me X") paid off at the end; a
+grandparent/parent's cryptic line repeated 2–3 times that clicks at the climax; a planted object or
+trait listed plainly; everyone else failing one sentence at a time; "Anyone except me"; micro-beat
+climax (counts, onomatopoeia, 1–4-word sentences); the "Now, every…" ending that flips the rule.
+
+**Act mapping.** Each shape keeps the pipeline's 5 acts (they drive cameras, default lighting and the
+music plan) with its own word shares, e.g. underdog_gift 15 / 27 / 20 / 25 / 13 %, ★ 12 / 20 / 23 /
+23 / 22 %. Runtime ranges are per shape (pov_chaos 35–70 s; the rest 95–165 s).
 
 ---
 

@@ -27,28 +27,27 @@ tell the user it is preview-quality only.
 
 1. Read what previous generations taught (short; calibrated word budget for the current voice):
    `python "$S/learnings.py"`
-2. Scaffold: `python "$S/01_generate_story.py" --prompt "<premise>"` → `shorts-output/<slug>/`.
-   The scaffold is a template, **not** the story.
-3. **You are the author.** Write `shorts-output/<slug>/story_draft.json` (schema below), sized to the
-   learned word budget:
-   - Act 1 (~12 %): the rule sentence first ("In this town, …", 8–16 words); two concrete, slightly
-     funny micro-examples; the irreversible catch.
-   - Act 2 (~20 %): name the duo; why the rule hits one hardest; a ritual (place + time + object,
-     e.g. two of something); 2–3 loyalty moments; a promise.
-   - Act 3 (~23 %): mockery; the friend drifts; the selfish ask; a sacrifice out of love shown as a
-     visible transfer (`"fx": ["orbs:giver>taker"]`).
-   - Act 4 (~23 %): the taker's fame montage; NIGHT 1/2/3 badges; the giver keeps the ritual alone.
-   - Act 5 (~22 %): storm; ignored call; gentle text; the given-away thing "would have been
-     enough"; too late; the final shot mirrors the Act 2 ritual and the last line repeats its detail.
-   - Sentences mean 6–8 words (max 22), fragments for emotion, no profanity, original lines only.
+2. Pick the story shape (all 15 references, not one): `python "$S/01_generate_story.py" --prompt "<premise>"`
+   creates the workdir, suggests a shape and prints the catalogue + that shape's act-by-act spine
+   (`python "$S/story_archetypes.py" --id <shape>` for another). Choose what fits the premise —
+   triumph, reveal, origin, warning, tragedy, twist or slapstick. Never default to tragedy.
+3. **You are the author.** Write `shorts-output/<slug>/story_draft.json` with `"archetype": "<shape>"`,
+   sized to the learned word budget and the shape's runtime range:
+   - Follow the shape's five acts and ending formula.
+   - Voice of the references: first person by default ("Me? I…"), sentences 3–9 words, concrete
+     nouns, a funny Act 1 even in sad stories, original lines only (never copy reference scripts).
+   - Use 7+ of the 12 craft devices (rule hook, "You see,", specific comic proofs, "here's the weird
+     part", self-intro, nickname paid off, a mentor's line repeated until it clicks, planted
+     object/trait, everyone failing one by one, "anyone except me", micro-beat climax, "Now, every…"
+     ending that flips the rule).
 4. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
-   Fix every `[x]`; fix act-balance/length warnings unless deliberate. The runtime estimate uses the
-   learned pace of the voice that will actually be used.
+   Fix every `[x]`; fix act-balance, length and craft-device warnings unless deliberate. The card
+   shows the shape, the devices used and a runtime estimate from the voice's learned pace.
 
 ## STAGE 2 — APPROVAL GATE (mandatory pause)
 
-Show the hook, the full narration, the act-by-act breakdown, word count, estimated runtime and the
-characters. Then ask exactly:
+Show the story shape, the hook, the full narration, the act-by-act breakdown, word count, estimated
+runtime and the characters. Then ask exactly:
 
 > **Do you approve this story to proceed to voice generation, storyboard planning, and 3D video rendering, or would you like any changes?**
 
@@ -86,7 +85,7 @@ fix it, then keep the lesson: `python "$S/learnings.py" --add "<one-line lesson>
 
 ```json
 {
-  "title": "The Last Kind Word", "prompt": "<premise>", "rule": "<one-line rule>", "target_seconds": 112,
+  "title": "The Last Kind Word", "archetype": "underdog_gift", "prompt": "<premise>", "rule": "<one-line rule>", "target_seconds": 112,
   "characters": [{"id": "mia", "name": "Mia", "role": "the one who takes", "skin": "#F2D3B1",
                   "shirt": "#F25C9A", "pants": "#3A3F58", "hair": "#8C3B1E", "hairStyle": "long"}],
   "beats": [{"act": 1, "text": "In this town, every kid is born with ...",
@@ -111,9 +110,10 @@ inherit within an act.
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
 | `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat`, or `{"name":"sad_sting","on":"zero"}` |
 
-Tips: put the rule's numbers in `tag`/`tagTo` so the viewer sees the rule; `npcN` for
-micro-examples; two characters per shot; bubbles on dialogue; Act 5 = `storm_sky` + `rain`/`lightning`
-and `bedroom` for phone beats; the final beat returns to the ritual env with the same `prop`.
+Tips: put the rule's numbers in `tag`/`tagTo` so the viewer sees the rule; `npcN` for proofs and
+for "everyone fails one by one"; two characters per shot; bubbles on dialogue; first-person
+narration still names the hero as a character (the camera needs an actor); match env/lighting to
+the shape (storm for crises, golden for wins, night for eerie codas).
 The renderer adds sets, ambience, effects from SFX, screen FX and lighting by itself.
 
 ## Reference (read only the part you need — grep, don't load whole files)
