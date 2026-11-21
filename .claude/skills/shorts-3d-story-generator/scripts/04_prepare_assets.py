@@ -521,17 +521,20 @@ def main() -> int:
     wd = a.workdir.resolve()
     out = wd / "audio"
     out.mkdir(parents=True, exist_ok=True)
+    made, over = [], []
     for name, (fn, peak) in ASSETS.items():
         dst = out / name
         override = next((p for p in sorted(OVERRIDE_DIR.glob(Path(name).stem + ".*"))), None) if OVERRIDE_DIR.exists() else None
         if override is not None:
             import_override(override, dst)
-            print(f"[assets] {name}: user override ({override.name})")
+            over.append(name)
             continue
         if dst.exists() and not a.force:
             continue
         write_wav(dst, fn(), peak)
-        print(f"[assets] {name}: synthesized")
+        made.append(name)
+    if made or over:
+        print(f"[assets] synthesized {len(made)}, user overrides {len(over)}{' (' + ', '.join(over) + ')' if over else ''}")
     missing = [n for n in ASSETS if not (out / n).exists()]
     if missing:
         print("[assets] MISSING:", missing, file=sys.stderr)

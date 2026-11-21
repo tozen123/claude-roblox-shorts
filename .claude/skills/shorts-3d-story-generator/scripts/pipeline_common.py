@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import os
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
@@ -64,6 +65,35 @@ SKIN = ["#F2D3B1", "#E8B98F", "#C98E63", "#8D5A3B", "#FFE0C2", "#F6E7D8"]
 SHIRT = ["#2F6FED", "#F25C9A", "#FFC83D", "#35C27B", "#8E5BEF", "#F2643D", "#27B5C9", "#E84855", "#6C7A89"]
 PANTS = ["#2B2F3A", "#3A3F58", "#4A5568", "#5B4636", "#1F2937"]
 HAIRC = ["#3B2A20", "#1E1A17", "#C98B3A", "#8C3B1E", "#E8D08A", "#5A4636"]
+
+
+DEFAULT_VOICE = "pNInz6obpgDQGcFmaJgB"  # ElevenLabs voice; override with --voice-id / ELEVENLABS_VOICE_ID
+
+
+def load_dotenv(*starts: Path) -> list[Path]:
+    """Read KEY=VALUE lines from .env files (workdir, cwd and their parents, then the skill dir) into
+    os.environ without overriding variables that are already set. Values are never printed."""
+    seen, loaded = set(), []
+    cands = []
+    for s in starts:
+        s = s.resolve()
+        cands += [d / ".env" for d in [s, *s.parents]]
+    cands.append(SKILL_DIR / ".env")
+    for f in cands:
+        if f in seen or not f.is_file():
+            continue
+        seen.add(f)
+        for line in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.removeprefix("export ").strip()
+            v = v.strip().strip('"').strip("'")
+            if k and v and not os.environ.get(k):
+                os.environ[k] = v
+        loaded.append(f)
+    return loaded
 
 
 def slugify(s: str) -> str:

@@ -213,9 +213,11 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
             if u.get("type") not in ("badge", "bubble", "phone"):
                 errors.append(f"beat {i + 1}: ui type {u.get('type')!r} invalid")
     total = sum(counts.values())
-    est = total / C.TARGET_WPM * 60
+    import learnings  # calibrated pace from previous generations with this voice
+    wpm, n_runs = learnings.effective_wpm()
+    est = total / wpm * 60
     if not (C.MIN_SECONDS <= est <= C.MAX_SECONDS):
-        errors.append(f"estimated runtime {est:.0f}s is outside {C.MIN_SECONDS}-{C.MAX_SECONDS}s ({total} words at {C.TARGET_WPM} WPM)")
+        errors.append(f"estimated runtime {est:.0f}s is outside {C.MIN_SECONDS}-{C.MAX_SECONDS}s ({total} words at {wpm:.0f} WPM learned for this voice; aim for {int(wpm * 105 / 60)}-{int(wpm * 130 / 60)} words)")
     cum, shares = 0, {}
     for a in range(1, 6):
         shares[a] = counts[a] / total
@@ -230,7 +232,7 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         warns.append(f"hook sentence is {hook_words} words; references land the rule in <= 3.5s (~12-16 words)")
     if story.get("draft_quality") == "template":
         warns.append("this is the unedited TEMPLATE scaffold — rewrite the beats so the rule's own mechanics drive every act")
-    stats = {"words": total, "est_seconds": round(est, 1), "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
+    stats = {"words": total, "est_seconds": round(est, 1), "pace_wpm": round(wpm), "pace_runs": n_runs, "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
              "beats": len(beats)}
     return errors, warns, stats
 
@@ -242,7 +244,8 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
     L.append("=" * 72)
     L.append(f"Prompt        : {story.get('prompt', '')}")
     L.append(f"Hook (0.0s)   : {story['beats'][0]['text']}")
-    L.append(f"Word count    : {stats.get('words')}   |  Target pace: {C.TARGET_WPM} WPM")
+    L.append(f"Word count    : {stats.get('words')}   |  Pace: {stats.get('pace_wpm', C.TARGET_WPM)} WPM "
+             f"({'learned from ' + str(stats.get('pace_runs')) + ' run(s)' if stats.get('pace_runs') else 'prior'} for this voice)")
     m, s = divmod(int(round(stats.get("est_seconds", 0))), 60)
     L.append(f"Est. runtime  : {stats.get('est_seconds')}s  (~{m}:{s:02d})   reference median {C.TARGET_SECONDS}s")
     L.append("Characters    : " + "; ".join(f"{c['name']} ({c.get('role', 'lead')})" for c in story.get("characters", [])))

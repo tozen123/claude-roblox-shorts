@@ -74,7 +74,7 @@ def write_props(wd: Path, rel: str) -> Path:
 
 
 def run_streaming(cmd: list[str], log: Path) -> int:
-    """Stream Remotion output, throttling progress lines to one every ~5 s."""
+    """Stream Remotion output to render.log; print progress at most once a minute (saves tokens)."""
     last, t0 = 0.0, time.time()
     with log.open("w", encoding="utf-8") as lf:
         p = subprocess.Popen(cmd, cwd=C.REMOTION_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -87,7 +87,9 @@ def run_streaming(cmd: list[str], log: Path) -> int:
             lf.write(line + "\n")
             prog = re.search(r"(Rendered|Encoded|Stitched)\s+(\d+)/(\d+)", line)
             now = time.time()
-            if prog and now - last < 5 and prog.group(2) != prog.group(3):
+            if prog and now - last < 60 and prog.group(2) != prog.group(3):
+                continue
+            if not prog and not re.search(r"error|fail|warn|\+ ", line, re.I):
                 continue
             last = now
             print(f"[render {now - t0:6.0f}s] {line}", flush=True)
@@ -116,12 +118,54 @@ def master_audio(src: Path, dst: Path) -> dict:
     return {"input_lufs": meas.get("input_i"), "input_tp": meas.get("input_tp"), "gain_db": round(gain, 2)}
 
 
-def previews(wd: Path, props: Path, seconds: list[float], scale: float, fps: int) -> None:
+def auto_moments(sb: dict, cap: int = 15) -> list[tuple[float, str]]:
+    """The moments worth eyeballing before a full render, chosen from the storyboard (labelled)."""
+    shots = sb["shots"]
+    dur = sb["meta"]["durationSec"]
+    picks: list[tuple[float, str]] = [(0.6, "hook"), (min(3.0, dur / 2), "hook cut")]
+    seen = set()
+    for s in shots:
+        k = (s["env"], s["lighting"])
+        if k not in seen:
+            seen.add(k)
+            picks.append(((s["start"] + s["end"]) / 2, f"{s['env']}/{s['lighting']}"))
+    fx_seen = set()
+    for s in shots:
+        for f in s.get("fx", []):
+            if f["type"] in fx_seen or f["type"] in ("rain", "lightning", "shake"):
+                continue
+            fx_seen.add(f["type"])
+            picks.append((min(f.get("end", s["end"]), max(s["start"], f.get("start", s["start"])) + 0.35), f["type"]))
+        for u in s.get("ui", []):
+            k = u["type"] + u.get("mode", "")
+            if k not in fx_seen:
+                fx_seen.add(k)
+                picks.append((min(u["end"], u["start"] + 0.5), k))
+        if "run" not in fx_seen and any(a.get("anim") == "run" for a in s["actors"]):
+            fx_seen.add("run")
+            picks.append(((s["start"] + s["end"]) / 2, "run"))
+    picks.append((dur - 0.4, "final"))
+    picks.sort()
+    out: list[tuple[float, str]] = []
+    for t, lab in picks:  # merge moments closer than 0.4 s
+        if out and t - out[-1][0] < 0.4:
+            out[-1] = (out[-1][0], out[-1][1] + "+" + lab)
+        else:
+            out.append((round(t, 2), lab))
+    if len(out) > cap:  # keep hook, final and an even spread of the rest
+        mid = out[1:-1]
+        step = len(mid) / (cap - 2)
+        out = [out[0]] + [mid[int(i * step)] for i in range(cap - 2)] + [out[-1]]
+    return out
+
+
+def previews(wd: Path, props: Path, seconds: list[float], scale: float, fps: int, labels: list[str] | None = None) -> None:
     """Render stills in ONE browser session (remotion-app/stills.mjs) and build a labelled contact sheet."""
     out = wd / "previews"
     out.mkdir(exist_ok=True)
-    for old in out.glob("f*.png"):
+    for old in list(out.glob("f*.png")) + list(out.glob("contact_*.jpg")):
         old.unlink()
+    labels = labels or [""] * len(seconds)
     frames = [int(round(s * fps)) for s in seconds]
     r = subprocess.run(["node", str(C.REMOTION_DIR / "stills.mjs"), str(props), str(out), ",".join(map(str, frames)), str(scale)],
                        cwd=C.REMOTION_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -129,7 +173,6 @@ def previews(wd: Path, props: Path, seconds: list[float], scale: float, fps: int
     if r.returncode != 0 or not all(f.exists() for f in files):
         print(r.stdout[-2000:], r.stderr[-3000:], file=sys.stderr)
         raise SystemExit("[render] preview stills failed")
-    print(f"[render] {len(files)} stills -> {out}")
     try:
         from PIL import Image, ImageDraw
 
@@ -137,18 +180,24 @@ def previews(wd: Path, props: Path, seconds: list[float], scale: float, fps: int
         w, h = ims[0].size
         cols = min(5, len(ims))
         for page in range(0, len(ims), 10):
-            chunk = list(zip(ims[page:page + 10], seconds[page:page + 10]))
+            chunk = list(zip(ims[page:page + 10], seconds[page:page + 10], labels[page:page + 10]))
             rows = (len(chunk) + cols - 1) // cols
             sheet = Image.new("RGB", (w * cols, h * rows), "black")
             d = ImageDraw.Draw(sheet)
-            for i, (im, s) in enumerate(chunk):
+            try:
+                from PIL import ImageFont
+                font = ImageFont.load_default(size=20)
+            except Exception:  # noqa: BLE001  (Pillow < 10.1)
+                font = None
+            for i, (im, s, lab) in enumerate(chunk):
                 x, y = (i % cols) * w, (i // cols) * h
                 sheet.paste(im, (x, y))
-                d.rectangle([x, y, x + 90, y + 22], fill="black")
-                d.text((x + 6, y + 5), f"{s:.2f}s", fill="white")
+                txt = f"{s:.2f}s {lab}"[:44]
+                d.rectangle([x, y, x + 12 + 11 * len(txt), y + 28], fill="black")
+                d.text((x + 6, y + 3), txt, fill="white", font=font)
             dst = out / f"contact_{page // 10 + 1}.jpg"
             sheet.save(dst, quality=85)
-            print(f"[render] contact sheet -> {dst}")
+            print(f"[render] preview sheet -> {dst}")
     except Exception as e:  # noqa: BLE001
         print(f"[render] (contact sheet skipped: {e})")
 
@@ -160,7 +209,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, help="output mp4 (default: <workdir>/final_short.mp4)")
     ap.add_argument("--concurrency", type=int, default=max(2, min(6, (os.cpu_count() or 4) // 2)))
     ap.add_argument("--frames", help="frame range a-b for a partial debug render")
-    ap.add_argument("--preview", help="comma-separated seconds to render as stills instead of a video")
+    ap.add_argument("--preview", help="'auto' (key moments chosen from the storyboard) or comma-separated seconds; stills instead of a video")
     ap.add_argument("--scale", type=float, default=0.5, help="still scale for --preview")
     ap.add_argument("--crf", type=int, default=18)
     a = ap.parse_args()
@@ -179,7 +228,11 @@ def main() -> int:
     sb = C.load_json(props)
 
     if a.preview:
-        previews(wd, props, [float(x) for x in a.preview.split(",") if x.strip()], a.scale, sb["meta"]["fps"])
+        if a.preview.strip().lower() == "auto":
+            mom = auto_moments(sb)
+            previews(wd, props, [m[0] for m in mom], a.scale, sb["meta"]["fps"], [m[1] for m in mom])
+        else:
+            previews(wd, props, [float(x) for x in a.preview.split(",") if x.strip()], a.scale, sb["meta"]["fps"])
         return 0
 
     out = (a.out or wd / "final_short.mp4").resolve()

@@ -82,8 +82,8 @@ def duck_envelope(speech, n: int, hop: float) -> np.ndarray:
 
 
 class QA:
-    def __init__(self, wd: Path, video: Path):
-        self.wd, self.video = wd, video
+    def __init__(self, wd: Path, video: Path, verbose: bool = False):
+        self.wd, self.video, self.verbose = wd, video, verbose
         self.sb = C.load_json(wd / "storyboard.json")
         self.ts = C.load_json(wd / "timestamps.json")
         self.results: list[dict] = []
@@ -91,7 +91,8 @@ class QA:
 
     def check(self, group: str, name: str, ok: bool, value, target: str) -> bool:
         self.results.append({"group": group, "check": name, "pass": bool(ok), "value": value, "target": target})
-        print(f"  [{'PASS' if ok else 'FAIL'}] {group} / {name}: {value}  (target {target})", flush=True)
+        if self.verbose or not ok:
+            print(f"  [{'PASS' if ok else 'FAIL'}] {group} / {name}: {value}  (target {target})", flush=True)
         return ok
 
     # ------------------------------------------------------------ streams & duration
@@ -403,21 +404,23 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--workdir", required=True, type=Path)
     ap.add_argument("--video", type=Path)
+    ap.add_argument("--verbose", action="store_true", help="print every check, not just failures")
     a = ap.parse_args()
     wd = a.workdir.resolve()
     video = (a.video or wd / "final_short.mp4").resolve()
     if not video.exists():
         print(f"[qa] video not found: {video}", file=sys.stderr)
         return 1
-    qa = QA(wd, video)
-    print(f"[qa] auditing {video}")
+    qa = QA(wd, video, a.verbose)
     qa.streams()
     qa.audio()
     qa.pacing()
     qa.captions()
     frames = qa.frames()
     ok = qa.report(frames)
-    print(f"[qa] {'ALL CHECKS PASSED' if ok else 'FAILED'} -> {wd / 'qa_report.md'}  (frames: {wd / 'qa_frames'})")
+    n = len(qa.results)
+    npass = sum(r['pass'] for r in qa.results)
+    print(f"[qa] {'PASS' if ok else 'FAIL'} {npass}/{n} -> {wd / 'qa_report.md'} (frames: {wd / 'qa_frames' / 'contact_sheet.jpg'})")
     return 0 if ok else 1
 
 

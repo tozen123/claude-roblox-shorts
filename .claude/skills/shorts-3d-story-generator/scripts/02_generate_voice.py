@@ -25,37 +25,13 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 API = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
-DEFAULT_VOICE = "pNInz6obpgDQGcFmaJgB"  # "Adam" — override with --voice-id / ELEVENLABS_VOICE_ID
+from pipeline_common import DEFAULT_VOICE, load_dotenv  # noqa: E402
 DEFAULT_MODEL = "eleven_multilingual_v2"
 TAIL_SILENCE = 1.4  # seconds of room for the final callback shot
 TARGET_WPM = 215
-
-
-def load_dotenv(*starts: Path) -> list[Path]:
-    """Read KEY=VALUE lines from .env files (workdir, cwd and their parents, then the skill dir) into
-    os.environ without overriding variables that are already set. Values are never printed."""
-    seen, loaded = set(), []
-    cands = []
-    for s in starts:
-        s = s.resolve()
-        cands += [d / ".env" for d in [s, *s.parents]]
-    cands.append(Path(__file__).resolve().parent.parent / ".env")
-    for f in cands:
-        if f in seen or not f.is_file():
-            continue
-        seen.add(f)
-        for line in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            k = k.removeprefix("export ").strip()
-            v = v.strip().strip('"').strip("'")
-            if k and v and not os.environ.get(k):
-                os.environ[k] = v
-        loaded.append(f)
-    return loaded
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -366,6 +342,7 @@ def main() -> int:
         "duration": round(duration, 3),
         "speech_end": words[-1]["end"],
         "wpm": round(len(words) / span * 60, 1),
+        "tempo": round(tempo, 4),
         "word_count": len(words),
         "words": words,
         "beats": beat_spans,
