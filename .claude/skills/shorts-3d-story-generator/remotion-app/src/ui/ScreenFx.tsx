@@ -78,7 +78,7 @@ const SpeedLines: React.FC<{t: number; width: number; height: number; strength: 
 	);
 };
 
-export const ScreenFx: React.FC<{shot: Shot; t: number; cues: Cue[]; width: number; height: number; flash: number}> = ({shot, t, cues, width, height}) => {
+export const ScreenFx: React.FC<{shot: Shot; t: number; cues: Cue[]; width: number; height: number; flash: number; isCut?: boolean}> = ({shot, t, cues, width, height, isCut = true}) => {
 	const localT = t - shot.start;
 	const layers: React.ReactNode[] = [];
 	const interior = shot.env === 'school_hallway' || shot.env === 'bedroom';
@@ -137,7 +137,7 @@ export const ScreenFx: React.FC<{shot: Shot; t: number; cues: Cue[]; width: numb
 		}
 	}
 	// cut flash: a 2-frame bright pop on every cut keeps the rhythm readable
-	if (localT < 0.07 && shot.start > 0.05) {
+	if (isCut && localT < 0.07 && shot.start > 0.05) {
 		layers.push(<AbsoluteFill key="cut" style={{backgroundColor: '#FFFFFF', opacity: 0.12 * (1 - localT / 0.07)}} />);
 	}
 	return <AbsoluteFill style={{pointerEvents: 'none'}}>{layers}</AbsoluteFill>;

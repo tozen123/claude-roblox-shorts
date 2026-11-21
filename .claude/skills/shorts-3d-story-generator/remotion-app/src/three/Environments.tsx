@@ -22,9 +22,19 @@ import {
 	type V3,
 } from './Scenery';
 import {beamTexture} from './textures';
+import {ExtraEnvironment} from './Environments2';
 
 /** Height of the walkable floor per environment (actors + camera are offset by this). */
 export const ENV_FLOOR: Record<EnvName, number> = {
+	classroom: 0,
+	beach: 0,
+	underwater: 0,
+	forest: 0,
+	cliff: 0.3,
+	museum: 0,
+	frozen_lake: 0,
+	rooftop: 0,
+	stage: 1.3,
 	town_square: 0,
 	suburban_street: 0,
 	water_tower: 7,
@@ -33,7 +43,22 @@ export const ENV_FLOOR: Record<EnvName, number> = {
 	storm_sky: 0,
 	bedroom: 0,
 };
+/** floor height of a shot's set (custom sets carry their own) */
+export const floorOf = (shot: {env: string; floor?: number}): number =>
+	shot.floor ?? (ENV_FLOOR as Record<string, number>)[shot.env] ?? 0;
+export const interiorOf = (shot: {env: string; interior?: boolean}): boolean =>
+	shot.interior ?? (ENV_INTERIOR as Record<string, boolean>)[shot.env] ?? false;
+
 export const ENV_INTERIOR: Record<EnvName, boolean> = {
+	classroom: true,
+	beach: false,
+	underwater: false,
+	forest: false,
+	cliff: false,
+	museum: true,
+	frozen_lake: false,
+	rooftop: false,
+	stage: true,
 	town_square: false,
 	suburban_street: false,
 	water_tower: false,
@@ -48,14 +73,14 @@ type EnvProps = {lighting: Lighting; t: number};
 const HOUSE_COLORS = ['#F7C8A0', '#F2E3B3', '#BFE3F2', '#F5B7B1', '#C9E8B5', '#E8D3F0', '#FFE08A'];
 const ROOF_COLORS = ['#C0503B', '#8E4A35', '#5C6F8F', '#A8452E', '#6B7F56'];
 
-const Ground: React.FC<{color: string; size?: number}> = ({color, size = 320}) => (
+export const Ground: React.FC<{color: string; size?: number}> = ({color, size = 320}) => (
 	<mesh position={[0, -0.5, 0]} receiveShadow>
 		<boxGeometry args={[size, 1, size]} />
 		<meshStandardMaterial color={color} roughness={1} />
 	</mesh>
 );
 
-const House: React.FC<{
+export const House: React.FC<{
 	position: [number, number, number];
 	seed: number;
 	lighting: Lighting;
@@ -108,7 +133,7 @@ const House: React.FC<{
 	);
 };
 
-const Tree: React.FC<{position: [number, number, number]; seed: number; scale?: number; lighting: Lighting; t?: number}> = ({
+export const Tree: React.FC<{position: [number, number, number]; seed: number; scale?: number; lighting: Lighting; t?: number}> = ({
 	position,
 	seed,
 	scale = 1,
@@ -132,7 +157,7 @@ const Tree: React.FC<{position: [number, number, number]; seed: number; scale?: 
 	);
 };
 
-const Lamp: React.FC<{position: [number, number, number]; lighting: Lighting; t?: number}> = ({position, lighting, t = 0}) => {
+export const Lamp: React.FC<{position: [number, number, number]; lighting: Lighting; t?: number}> = ({position, lighting, t = 0}) => {
 	const on = isDark(lighting) || lighting === 'golden';
 	return (
 		<group>
@@ -147,7 +172,7 @@ const Lamp: React.FC<{position: [number, number, number]; lighting: Lighting; t?
 	);
 };
 
-const Bench: React.FC<{position: [number, number, number]; rotY?: number}> = ({position, rotY = 0}) => (
+export const Bench: React.FC<{position: [number, number, number]; rotY?: number}> = ({position, rotY = 0}) => (
 	<group position={position} rotation={[0, rotY, 0]}>
 		<Box size={[2.6, 0.16, 0.8]} color="#A9713F" position={[0, 0.62, 0]} r={0.05} />
 		<Box size={[2.6, 0.7, 0.14]} color="#A9713F" position={[0, 1.08, -0.36]} r={0.05} />
@@ -407,11 +432,16 @@ const WaterTower: React.FC<EnvProps> = ({lighting, t}) => {
 	const P = PALETTES[lighting];
 	const town = useMemo(() => {
 		const r = seeded(4242);
-		return Array.from({length: 34}, (_, i) => {
+		// the town sits around the tower's lot, never under it: keep >= 14 units of clear ground
+		const out: {p: [number, number, number]; seed: number; rot: number}[] = [];
+		for (let i = 0; i < 80 && out.length < 34; i++) {
 			const a = r() * Math.PI * 2;
 			const d = 16 + r() * 46;
-			return {p: [Math.cos(a) * d, 0, Math.sin(a) * d - 14] as [number, number, number], seed: 500 + i, rot: r() * 3};
-		});
+			const p: [number, number, number] = [Math.cos(a) * d, 0, Math.sin(a) * d - 14];
+			if (Math.hypot(p[0], p[2]) < 14 || (Math.abs(p[2] - 10) < 4.5) || Math.abs(p[0] + 11) < 4.5) continue; // lot + roads stay clear
+			out.push({p, seed: 500 + i, rot: r() * 3});
+		}
+		return out;
 	}, []);
 	const streetGlows = useMemo<V3[]>(() => Array.from({length: 12}, (_, i) => [-60 + i * 11, 4.2, 12] as V3), []);
 	const metal = isDark(lighting) ? '#7C8AA0' : '#C9D3DE';
@@ -431,6 +461,12 @@ const WaterTower: React.FC<EnvProps> = ({lighting, t}) => {
 			<Box size={[140, 0.06, 4]} color="#454B57" position={[0, 0.03, 10]} cast={false} r={0.01} />
 			<Box size={[4, 0.06, 140]} color="#454B57" position={[-11, 0.03, 0]} cast={false} r={0.01} />
 			{dark ? streetGlows.map((p, i) => <Glow key={i} position={p} color="#FFD36B" size={3} opacity={0.7} />) : null}
+			{/* the tower's own fenced gravel lot */}
+			<Box size={[13, 0.06, 13]} color={dark ? '#6E6A5E' : '#B8AE94'} position={[0, 0.03, 0]} r={0.02} cast={false} />
+			{Array.from({length: 4}, (_, k) => {
+				const ang = (k / 4) * Math.PI * 2;
+				return <Box key={`lf${k}`} size={[0.1, 1.3, 13]} color="#7A7F8C" position={[Math.cos(ang) * 6.5, 0.65, Math.sin(ang) * 6.5]} rotation={[0, ang, 0]} r={0.02} />;
+			})}
 			{/* legs */}
 			{[
 				[-3, -3],
@@ -511,109 +547,100 @@ const WaterTower: React.FC<EnvProps> = ({lighting, t}) => {
 	);
 };
 
+/** A long school corridor running away from the camera: lockers both sides, classroom doors,
+ * ceiling lights receding into the distance, a bright exit at the far end. */
+const HALL_W = 5.2; // half width (lockers at x = +-HALL_W)
 const SchoolHallway: React.FC<EnvProps> = ({lighting, t}) => {
 	const dark = isDark(lighting);
 	const wall = dark ? '#8C8FA3' : '#F1E7D0';
 	const sky = dark ? '#2B3F8C' : lighting === 'golden' ? '#FFB37A' : '#8FD0FF';
-	const posters = useMemo<Inst[]>(() => {
-		const r = seeded(77);
-		const c = ['#FFD23F', '#EF476F', '#06D6A0', '#FFFFFF', '#B57BFF', '#FF8C42'];
+	const lockers = useMemo<Inst[]>(() => {
 		const out: Inst[] = [];
-		for (let i = 0; i < 26; i++) {
-			if (i === 9 || i === 10 || i === 18 || i === 19 || r() < 0.55) continue;
-			out.push({p: [-19.5 + i * 1.5 + (r() - 0.5) * 0.3, 1.25 + r() * 0.55, -3.33], s: [0.6, 0.75, 0.03], c: c[Math.floor(r() * c.length)], rz: (r() - 0.5) * 0.25});
+		const r = seeded(91);
+		for (const side of [-1, 1]) {
+			for (let i = 0; i < 44; i++) {
+				const z = 4 - i * 1.5;
+				if (i % 9 === 4 || i % 9 === 5) continue; // door gaps
+				const c = i % 2 ? '#3D7DD8' : '#2F66B8';
+				out.push({p: [side * (HALL_W + 0.35), 2.15, z], s: [0.7, 4.3, 1.42], c});
+				out.push({p: [side * HALL_W, 3.6, z], s: [0.06, 0.08, 0.9], c: '#1E3F7A'});
+				out.push({p: [side * HALL_W, 2.2, z + 0.45], s: [0.08, 0.3, 0.12], c: '#D8DCE4'});
+				if (r() < 0.25) out.push({p: [side * (HALL_W - 0.02), 1.6 + r() * 0.8, z + (r() - 0.5) * 0.4], s: [0.03, 0.7, 0.55], c: ['#FFD23F', '#EF476F', '#06D6A0', '#FFFFFF', '#B57BFF'][Math.floor(r() * 5)]});
+			}
 		}
-		// bulletin board notes
-		for (let k = 0; k < 14; k++) out.push({p: [-17.8 + (k % 7) * 0.5, 6.3 + Math.floor(k / 7) * 0.62, -3.92], s: [0.38, 0.46, 0.03], c: c[Math.floor(r() * c.length)], rz: (r() - 0.5) * 0.3});
 		return out;
 	}, []);
+	const tiles = useMemo<Inst[]>(() => {
+		const out: Inst[] = [];
+		for (let i = 0; i < 6; i++) for (let j = 0; j < 36; j++) if ((i + j) % 2 === 0) out.push({p: [-HALL_W + 0.9 + i * 1.75, 0.02, 6 - j * 1.9], s: [1.75, 0.04, 1.9], c: dark ? '#6F7488' : '#E9DCC0'});
+		return out;
+	}, [dark]);
 	return (
 		<group>
-			<Ground color="#C9B892" size={120} />
-			{/* checker floor */}
-			{Array.from({length: 22}, (_, i) =>
-				Array.from({length: 5}, (_, j) =>
-					(i + j) % 2 === 0 ? (
-						<Box key={`${i}-${j}`} size={[2, 0.04, 2]} color={dark ? '#6F7488' : '#E9DCC0'} position={[-21 + i * 2, 0.02, -3 + j * 2]} r={0.01} cast={false} roughness={0.35} />
-					) : null,
-				),
-			)}
-			{/* back wall + side walls */}
-			<Box size={[60, 16, 0.6]} color={wall} position={[0, 8, -4.3]} r={0.02} cast={false} />
-			<Box size={[60, 0.5, 0.7]} color="#3D7DD8" position={[0, 5.0, -4.2]} r={0.02} cast={false} />
-			<Box size={[60, 0.3, 0.7]} color="#2F66B8" position={[0, 0.15, -4.2]} r={0.02} cast={false} />
-			<Box size={[0.6, 16, 40]} color={wall} position={[-24, 8, 10]} r={0.02} cast={false} />
-			<Box size={[0.6, 16, 40]} color={wall} position={[24, 8, 10]} r={0.02} cast={false} />
-			{/* high windows with sky + light shafts */}
-			{[-15, -6, 5, 15.5].map((x, i) => (
-				<group key={i} position={[x, 9.4, -3.95]}>
-					<Box size={[3.6, 2.0, 0.12]} color="#FFFFFF" r={0.04} cast={false} />
-					<Box size={[3.3, 1.7, 0.14]} color={sky} emissive={sky} emissiveIntensity={0.7} r={0.02} cast={false} />
-					<Box size={[0.1, 1.7, 0.18]} color="#FFFFFF" r={0.01} cast={false} />
-					{!dark ? (
-						<mesh position={[1.2, -3.6, 2.2]} rotation={[-0.55, 0, 0.18]}>
-							<planeGeometry args={[3.0, 8]} />
-							<meshBasicMaterial map={beamTexture()} color={lighting === 'golden' ? '#FFC58A' : '#FFF6DA'} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} toneMapped={false} />
-						</mesh>
-					) : null}
-				</group>
+			<Ground color={dark ? '#5E6276' : '#D6C8A6'} size={160} />
+			<Instanced items={tiles} kind="box" roughness={0.3} />
+			{/* walls above the lockers, ceiling, far end with bright double doors */}
+			{[-1, 1].map((sd) => (
+				<Box key={sd} size={[0.6, 12, 80]} color={wall} position={[sd * (HALL_W + 0.95), 6, -30]} r={0.02} cast={false} />
 			))}
-			{/* lockers */}
-			{Array.from({length: 26}, (_, i) => {
-				const x = -19.5 + i * 1.5;
-				if (i === 9 || i === 10 || i === 18 || i === 19) return null;
-				const c = i % 2 === 0 ? '#3D7DD8' : '#2F66B8';
-				return (
-					<group key={i} position={[x, 0, -3.7]}>
-						<Box size={[1.42, 4.3, 0.7]} color={c} position={[0, 2.15, 0]} r={0.05} />
-						<Box size={[0.9, 0.08, 0.04]} color="#1E3F7A" position={[0, 3.7, 0.36]} r={0.01} cast={false} />
-						<Box size={[0.9, 0.08, 0.04]} color="#1E3F7A" position={[0, 3.5, 0.36]} r={0.01} cast={false} />
-						<Box size={[0.12, 0.3, 0.08]} color="#D8DCE4" position={[0.45, 2.2, 0.38]} r={0.02} cast={false} />
+			<Box size={[2 * HALL_W + 2, 0.4, 80]} color={dark ? '#6A6E80' : '#FFFFFF'} position={[0, 9.6, -30]} r={0.02} cast={false} />
+			<Box size={[2 * HALL_W + 2, 12, 0.6]} color={wall} position={[0, 6, -62]} r={0.02} cast={false} />
+			<Box size={[4.2, 5, 0.3]} color={sky} emissive={sky} emissiveIntensity={dark ? 0.7 : 1.1} position={[0, 2.5, -61.6]} r={0.04} cast={false} />
+			<Box size={[0.2, 5, 0.4]} color="#9AA3B0" position={[0, 2.5, -61.4]} r={0.02} cast={false} />
+			<Glow position={[0, 2.8, -60]} color={dark ? '#9FB4FF' : '#FFF4D0'} size={12} opacity={0.35} />
+			{/* blue stripe + banners + clocks + windows high on the walls */}
+			{[-1, 1].map((sd) => (
+				<Box key={`s${sd}`} size={[0.08, 0.45, 80]} color="#3D7DD8" position={[sd * (HALL_W + 0.62), 5.0, -30]} r={0.01} cast={false} />
+			))}
+			{[[-1, -8, '#FFD23F'], [1, -20, '#EF476F'], [-1, -34, '#06D6A0']].map(([sd, z, c], i) => (
+				<Box key={`b${i}`} size={[0.08, 1.3, 5]} color={c as string} position={[(sd as number) * (HALL_W + 0.6), 6.8, z as number]} r={0.04} cast={false} />
+			))}
+			{[-1, 1].map((sd) =>
+				[-4, -16, -28, -40].map((z, i) => (
+					<group key={`w${sd}${i}`} position={[sd * (HALL_W + 0.6), 7.9, z]}>
+						<Box size={[0.1, 1.7, 3.2]} color="#FFFFFF" r={0.03} cast={false} />
+						<Box size={[0.14, 1.4, 2.9]} color={sky} emissive={sky} emissiveIntensity={0.6} r={0.02} cast={false} />
 					</group>
-				);
-			})}
-			<Instanced items={posters} kind="box" />
-			{/* bulletin board */}
-			<Box size={[4.0, 1.7, 0.1]} color="#B98A55" position={[-16.3, 6.6, -3.98]} r={0.04} cast={false} />
-			{/* classroom doors */}
-			{[-5.25, 8.25].map((x, i) => (
-				<group key={i} position={[x, 0, -3.9]}>
-					<Box size={[2.6, 4.6, 0.3]} color="#9A6B43" position={[0, 2.3, 0]} r={0.05} />
-					<Box size={[1.0, 1.2, 0.34]} color={dark ? '#FFE9A8' : '#BFE3F7'} emissive={dark ? '#FFD36B' : '#000000'} emissiveIntensity={dark ? 1.2 : 0} position={[0, 3.3, 0]} r={0.04} />
-					<Box size={[0.3, 0.12, 0.2]} color="#D8DCE4" position={[0.95, 2.2, 0.2]} r={0.03} cast={false} />
-					<Box size={[1.4, 0.4, 0.06]} color="#FFFFFF" position={[0, 4.95, 0.2]} r={0.03} cast={false} />
+				)),
+			)}
+			{/* classroom doors in the locker gaps */}
+			{[-1, 1].map((sd) =>
+				[0, 1, 2, 3].map((k) => {
+					const z = 4 - (k * 9 + 4.5) * 1.5;
+					return (
+						<group key={`d${sd}${k}`} position={[sd * (HALL_W + 0.55), 0, z]}>
+							<Box size={[0.3, 4.6, 2.6]} color="#9A6B43" position={[0, 2.3, 0]} r={0.05} />
+							<Box size={[0.34, 1.2, 1.0]} color={dark ? '#FFE9A8' : '#BFE3F7'} emissive={dark ? '#FFD36B' : '#000000'} emissiveIntensity={dark ? 1.2 : 0} position={[0, 3.3, 0]} r={0.04} />
+							<Box size={[0.36, 0.4, 1.4]} color="#FFFFFF" position={[0, 4.95, 0]} r={0.03} cast={false} />
+						</group>
+					);
+				}),
+			)}
+			<Instanced items={lockers} kind="round" />
+			{/* ceiling lights receding */}
+			{Array.from({length: 12}, (_, i) => (
+				<group key={`l${i}`}>
+					<Box size={[2.6, 0.2, 1.2]} color="#FFFFFF" emissive="#FFF7D6" emissiveIntensity={1.5} position={[0, 9.35, 2 - i * 5.5]} r={0.05} cast={false} />
+					{i < 6 ? <Glow position={[0, 9.0, 2.4 - i * 5.5]} color="#FFF4D0" size={5 + Math.sin(t * 40 + i) * 0.04} opacity={0.3} /> : null}
 				</group>
 			))}
-			{/* plant + bin + water fountain */}
-			<group position={[-7.6, 0, -3.0]}>
+			{/* trophy case, water fountain, a plant, a bin */}
+			<group position={[-HALL_W + 0.5, 0, -9]}>
+				<Box size={[1.0, 2.6, 2.6]} color="#7A4B2A" position={[0, 1.3, 0]} r={0.04} />
+				<Box size={[0.9, 2.2, 2.3]} color="#CFEFFF" position={[0.08, 1.5, 0]} r={0.02} opacity={0.35} cast={false} />
+				{[-0.7, 0, 0.7].map((z) => (
+					<Box key={z} size={[0.25, 0.5, 0.25]} color="#FFC83D" position={[0, 1.4, z]} r={0.08} />
+				))}
+			</group>
+			<group position={[HALL_W - 0.3, 0, -6]}>
+				<Box size={[0.7, 0.5, 1.1]} color="#D8DCE4" position={[0, 2.0, 0]} r={0.12} />
+				<Box size={[0.3, 1.8, 0.3]} color="#B8BDC8" position={[0.1, 0.9, 0]} r={0.05} />
+			</group>
+			<group position={[-HALL_W + 0.6, 0, 2]}>
 				<Box size={[0.8, 0.9, 0.8]} color="#C46A3F" position={[0, 0.45, 0]} r={0.1} />
 				<Box size={[1.2, 1.1, 1.2]} color="#3FA34D" position={[0, 1.5, 0]} r={0.45} />
-				<Box size={[0.8, 0.9, 0.8]} color="#4DB35A" position={[0.15, 2.3, 0.05]} r={0.35} />
 			</group>
-			<Box size={[0.8, 1.1, 0.8]} color="#5A6372" position={[10.6, 0.55, -3.0]} r={0.12} />
-			<group position={[3.0, 0, -3.15]}>
-				<Box size={[1.1, 0.5, 0.7]} color="#D8DCE4" position={[0, 2.0, 0]} r={0.12} />
-				<Box size={[0.3, 1.8, 0.3]} color="#B8BDC8" position={[0, 0.9, -0.1]} r={0.05} />
-			</group>
-			{/* banner + clock */}
-			<Box size={[7, 1.5, 0.1]} color="#FFD23F" position={[-12, 7.2, -3.95]} r={0.05} cast={false} />
-			{Array.from({length: 5}, (_, i) => (
-				<Box key={i} size={[0.6, 0.6, 0.12]} color="#EF476F" position={[-14.4 + i * 1.2, 7.2, -3.9]} rotation={[0, 0, Math.PI / 4]} r={0.1} cast={false} />
-			))}
-			<Box size={[5, 1.2, 0.1]} color="#EF476F" position={[13, 7.0, -3.95]} r={0.05} cast={false} />
-			<mesh position={[1.5, 7.2, -3.95]}>
-				<circleGeometry args={[0.8, 24]} />
-				<meshStandardMaterial color="#FFFFFF" />
-			</mesh>
-			<Box size={[0.08, 0.6, 0.04]} color="#222222" position={[1.5, 7.43, -3.9]} r={0.01} cast={false} />
-			<Box size={[0.45, 0.08, 0.04]} color="#222222" position={[1.7, 7.2, -3.9]} r={0.01} cast={false} />
-			{/* ceiling light strips */}
-			{[-12, 0, 12].map((x, i) => (
-				<group key={i}>
-					<Box size={[5, 0.2, 0.8]} color="#FFFFFF" emissive="#FFF7D6" emissiveIntensity={1.5} position={[x, 9.5, -2]} r={0.05} cast={false} />
-					<Glow position={[x, 9.2, -1.6]} color="#FFF4D0" size={6 + Math.sin(t * 40 + i) * 0.05} opacity={0.35} />
-				</group>
-			))}
+			<Box size={[0.8, 1.1, 0.8]} color="#5A6372" position={[HALL_W - 0.6, 0.55, 1]} r={0.12} />
 		</group>
 	);
 };
@@ -714,15 +741,16 @@ const ParkTree: React.FC<EnvProps> = ({lighting, t}) => {
 };
 
 const STORM_BUILDINGS: {x: number; z: number; w: number; h: number; c: string; awning?: string; sign?: string}[] = [
-	{x: -40, z: -19, w: 9, h: 14, c: '#3F4656'},
-	{x: -29, z: -17, w: 9, h: 10, c: '#4A3F4F', awning: '#2E86AB', sign: '#FF5CA8'},
-	{x: -18, z: -21, w: 10, h: 18, c: '#394050'},
-	{x: -7, z: -17, w: 9, h: 11, c: '#46404A', awning: '#C0392B', sign: '#FFD23F'},
-	{x: 4, z: -19, w: 10, h: 15, c: '#3C4454'},
-	{x: 15, z: -17, w: 9, h: 10, c: '#4B4350', awning: '#27AE60', sign: '#5CE1FF'},
-	{x: 26, z: -21, w: 10, h: 17, c: '#383F4E'},
-	{x: 37, z: -17, w: 9, h: 12, c: '#44404C'},
+	// front row across the intersection
+	{x: -24, z: -17, w: 9, h: 14, c: '#3F4656', awning: '#2E86AB', sign: '#FF5CA8'},
+	{x: -14, z: -17, w: 9, h: 11, c: '#46404A', awning: '#C0392B', sign: '#FFD23F'},
+	{x: 14, z: -17, w: 9, h: 15, c: '#3C4454', awning: '#27AE60', sign: '#5CE1FF'},
+	{x: 24, z: -17, w: 9, h: 12, c: '#4B4350'},
+	// the avenue receding into the rain (both sides)
+	...Array.from({length: 10}, (_, i) => ({x: -13, z: -28 - i * 11, w: 8, h: 10 + ((i * 5) % 4) * 4, c: i % 2 ? '#394050' : '#44404C', awning: i % 3 === 0 ? '#8E44AD' : undefined, sign: i % 4 === 1 ? '#FF9F1C' : undefined})),
+	...Array.from({length: 10}, (_, i) => ({x: 13, z: -28 - i * 11, w: 8, h: 12 + ((i * 3) % 4) * 4, c: i % 2 ? '#3F4656' : '#383F4E', awning: i % 3 === 1 ? '#16A085' : undefined, sign: i % 4 === 2 ? '#5CE1FF' : undefined})),
 ];
+const AVENUE_LAMPS = Array.from({length: 9}, (_, i) => -16 - i * 12);
 
 const StormSky: React.FC<EnvProps> = ({lighting, t}) => {
 	const carX = ((t * 16) % 110) - 55;
@@ -786,13 +814,27 @@ const StormSky: React.FC<EnvProps> = ({lighting, t}) => {
 			{/* passing car with headlights + parked car */}
 			<Car position={[carX, 0, -4.4]} color="#C83C3C" lighting="night" />
 			<Car position={[-20, 0, 1.6]} rotY={Math.PI} color="#5B6C8F" lighting="night" lights={false} />
+			{/* the avenue running away from camera, with lamps down both sides */}
+			<Box size={[12, 0.1, 130]} color="#262A33" position={[0, 0, -72]} r={0.02} cast={false} roughness={0.18} />
+			{Array.from({length: 18}, (_, i) => (
+				<Box key={`ad${i}`} size={[0.24, 0.02, 2.4]} color="#F4E285" position={[0, 0.07, -14 - i * 7]} r={0.01} cast={false} />
+			))}
+			{AVENUE_LAMPS.map((z, i) => (
+				<group key={`al${i}`}>
+					<Lamp position={[-7.2, 0, z]} lighting="night" t={t} />
+					<Lamp position={[7.2, 0, z - 6]} lighting="night" t={t} />
+				</group>
+			))}
+			{[-30, -55, -80].map((z, i) => (
+				<Car key={`ac${i}`} position={[2.6 * (i % 2 ? 1 : -1), 0, z + ((t * 9 * (i % 2 ? 1 : -1)) % 30)]} rotY={i % 2 ? Math.PI / 2 : -Math.PI / 2} color={['#3D7DD8', '#F2C14E', '#5B6C8F'][i]} lighting="night" />
+			))}
 			{/* storefronts and apartment blocks with lit windows */}
 			{STORM_BUILDINGS.map((b, i) => (
 				<Building key={i} position={[b.x, 0, b.z]} size={[b.w, b.h, 6]} color={b.c} lighting={lighting} seed={60 + i} awning={b.awning} sign={b.sign} />
 			))}
-			{/* far skyline */}
-			{Array.from({length: 12}, (_, i) => (
-				<Box key={i} size={[10, 16 + (i % 4) * 7, 6]} color="#2C3240" position={[-66 + i * 12, (16 + (i % 4) * 7) / 2, -42]} r={0.1} cast={false} />
+			{/* far skyline at the end of the avenue */}
+			{Array.from({length: 9}, (_, i) => (
+				<Box key={i} size={[10, 18 + (i % 4) * 8, 6]} color="#2C3240" position={[-40 + i * 10, (18 + (i % 4) * 8) / 2, -150]} r={0.1} cast={false} />
 			))}
 		</group>
 	);
@@ -814,9 +856,9 @@ const Bedroom: React.FC<EnvProps> = ({lighting, t}) => {
 				<Box key={i} size={[0.06, 0.03, 12]} color="#9A7248" position={[-8 + i * 2, 0.02, 1]} r={0.005} cast={false} />
 			))}
 			{/* walls */}
-			<Box size={[18, 16, 0.5]} color={wall} position={[0, 8, -4.6]} r={0.02} cast={false} />
-			<Box size={[0.5, 16, 30]} color={wall} position={[-9, 8, 6]} r={0.02} cast={false} />
-			<Box size={[0.5, 16, 30]} color={wall} position={[9, 8, 6]} r={0.02} cast={false} />
+			<Box size={[26, 16, 0.5]} color={wall} position={[0, 8, -4.6]} r={0.02} cast={false} />
+			<Box size={[0.5, 16, 30]} color={wall} position={[-13, 8, 6]} r={0.02} cast={false} />
+			<Box size={[0.5, 16, 30]} color={wall} position={[13, 8, 6]} r={0.02} cast={false} />
 			<Box size={[18, 0.5, 0.6]} color="#FFFFFF" position={[0, 0.25, -4.4]} r={0.02} cast={false} />
 			{/* polka-dot wallpaper band */}
 			{Array.from({length: 16}, (_, i) => (
@@ -919,4 +961,5 @@ export const Environment: React.FC<{env: EnvName} & EnvProps> = ({env, ...p}) =>
 		case 'bedroom':
 			return <Bedroom {...p} />;
 	}
+	return <ExtraEnvironment env={env} {...p} />;
 };

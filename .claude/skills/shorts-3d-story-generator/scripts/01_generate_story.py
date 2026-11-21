@@ -191,6 +191,12 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         top = max(cons, key=lambda c: c.get("score", 0))
         if top.get("shape") != ch.get("chosen") and top.get("score", 0) > max((c.get("score", 0) for c in cons if c.get("shape") == ch.get("chosen")), default=0):
             warns.append(f"you scored {top.get('shape')} highest ({top.get('score')}) but chose {ch.get('chosen')} — say why or switch")
+    sets = story.get("sets") or {}
+    for nm, spec in sets.items():
+        if nm in C.ENVIRONMENTS:
+            errors.append(f"custom set {nm!r} shadows a built-in environment — give it its own name")
+        errors.extend(C.validate_set(nm, spec, C.ENVIRONMENTS))
+    envs_ok = tuple(C.ENVIRONMENTS) + tuple(sets)
     first = beats[0]["text"].strip().lower()
     if arch == "pov_chaos":
         if not re.match(r"i (woke|traveled|travelled|became|was)\b", first):
@@ -216,7 +222,7 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
             where = f"beat {i + 1}" + (f" moment {mi}" if mi else "")
             if mi and "on" not in v:
                 errors.append(f"{where}: a moment needs \"on\" (the word that starts it)")
-            for key, vocab in (("env", C.ENVIRONMENTS), ("lighting", C.LIGHTINGS), ("sky", C.SKY_EMOTIONS)):
+            for key, vocab in (("env", envs_ok), ("lighting", C.LIGHTINGS), ("sky", C.SKY_EMOTIONS)):
                 if key in v and v[key] not in vocab:
                     errors.append(f"{where}: visual.{key}={v[key]!r} not in {vocab}")
             for cam in v.get("cameras", []):

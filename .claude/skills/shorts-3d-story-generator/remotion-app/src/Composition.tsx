@@ -5,22 +5,26 @@ import * as THREE from 'three';
 import {AudioTrack} from './audio/AudioTrack';
 import {Ambience} from './three/Ambience';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
-import {CameraRig, cameraState, projectToScreen} from './three/CameraRig';
+import {CameraRig, projectToScreen} from './three/CameraRig';
+import {transitionState} from './three/transitions';
 import {PALETTES} from './three/common';
 import {actorPos} from './three/motion';
 import {SceneProps} from './three/SceneProps';
+import {Life} from './three/Life';
 import {Effects, lightningFlash} from './three/Effects';
-import {ENV_FLOOR, ENV_INTERIOR, Environment} from './three/Environments';
+import {Environment, floorOf, interiorOf} from './three/Environments';
+import {CustomSet, type SetSpec} from './three/CustomSet';
+import {Decor, ENV_ATMOS} from './three/Environments2';
 import {ReactiveSky} from './three/ReactiveSky';
 import {ROBLOX_LIGHT, SkyEnvironment} from './three/RobloxLighting';
-import type {Shot, Storyboard, Vec3} from './types/storyboard';
+import type {EnvName, Shot, Storyboard, Vec3} from './types/storyboard';
 import {PhoneOverlay} from './ui/PhoneOverlay';
 import {PopCaptions} from './ui/PopCaptions';
 import {ScreenFx, shakeAt, useCues} from './ui/ScreenFx';
 import {SpeechBubble} from './ui/SpeechBubble';
 import {StatusBadge} from './ui/StatusBadge';
 
-const findShot = (shots: Shot[], t: number): Shot => {
+const findShotIndex = (shots: Shot[], t: number): number => {
 	let lo = 0;
 	let hi = shots.length - 1;
 	let ans = 0;
@@ -31,12 +35,12 @@ const findShot = (shots: Shot[], t: number): Shot => {
 			lo = mid + 1;
 		} else hi = mid - 1;
 	}
-	return shots[ans];
+	return ans;
 };
 
 const Lights: React.FC<{shot: Shot; flash: number; floorY: number}> = ({shot, flash, floorY}) => {
 	const P = PALETTES[shot.lighting];
-	const interior = ENV_INTERIOR[shot.env];
+	const interior = interiorOf(shot);
 	const target = useMemo(() => new THREE.Object3D(), []);
 	const f = shot.camera.focus;
 	const k = interior ? 0.55 : 1;
@@ -79,24 +83,17 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const frame = useCurrentFrame();
 	const {fps, width, height} = useVideoConfig();
 	const t = frame / fps;
-	const shot = findShot(sb.shots, t);
+	const shotIndex = findShotIndex(sb.shots, t);
+	const shot = sb.shots[shotIndex];
 	const localT = Math.max(0, t - shot.start);
 	const dur = Math.max(0.001, shot.end - shot.start);
 	const p = Math.min(1, localT / dur);
-	const floorY = ENV_FLOOR[shot.env];
-	// tracking shots: the focus follows the moving actor so it never leaves the frame
-	const camSpec = useMemo(() => {
-		const id = shot.camera.track;
-		const a = id ? shot.actors.find((x) => x.id === id) : undefined;
-		if (!a || (!a.to && !a.path)) return shot.camera;
-		const cur = actorPos(a, t, p);
-		const st = a.path ? a.path.from : a.pos;
-		const en = a.path ? a.path.to : a.to!;
-		const midY = (st[1] + en[1]) / 2;
-		return {...shot.camera, focus: [cur[0], shot.camera.focus[1] - midY + cur[1], cur[2]] as Vec3};
-	}, [shot, p, t]);
+	const floorY = floorOf(shot);
+	const custom = (sb.sets ?? {})[shot.env] as SetSpec | undefined;
 	const cues = useCues(sb);
-	const baseCam = cameraState(camSpec, localT, dur, t, floorY);
+	// camera incl. transitions: pans glide from the previous framing, whips/zooms/dips bridge scenes
+	const trs = transitionState(sb.shots, shotIndex, t);
+	const baseCam = trs.cam;
 	// impact / thunder shake + heartbeat FOV pulse (deterministic, from the SFX timeline)
 	const sh = shakeAt(cues, shot, t);
 	const cam = {
@@ -105,6 +102,9 @@ export const Short: React.FC<Storyboard> = (sb) => {
 		fov: baseCam.fov * sh.fovMul,
 	};
 	const P = PALETTES[shot.lighting];
+	const atmos = custom
+		? {fog: custom.fog?.color, near: custom.fog?.near, far: custom.fog?.far, bg: custom.bg, noSky: custom.sky === 'none' || !!custom.interior}
+		: (ENV_ATMOS[shot.env] ?? {});
 	const lightning = shot.fx.find((f) => f.type === 'lightning');
 	const flash = lightning ? lightningFlash(t, lightning.start ?? shot.start) : 0;
 	const charMap = useMemo(() => new Map(sb.characters.map((c) => [c.id, c])), [sb.characters]);
@@ -113,6 +113,64 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	// floating tags are hidden in close framings where they would be huge or off-frame
 	const showTags = shot.camera.preset !== 'tight_face' && shot.camera.preset !== 'over_the_shoulder';
 	const showExtraTags = shot.camera.preset === 'wide_establishing' || shot.camera.preset === 'vertigo_top_down';
+
+	// attention: explicit lookAt, else listeners look at whoever is speaking (active bubble), crowds look at the lead
+	const speaker = shot.ui.find((u) => u.type === 'bubble' && t >= u.start && t < u.end) as {actor?: string} | undefined;
+	const lead = shot.actors.find((x) => !x.extra);
+	const lookTargetFor = (a: (typeof shot.actors)[number]): [number, number, number] | undefined => {
+		const id = a.lookAt ?? (speaker?.actor && speaker.actor !== a.id ? speaker.actor : a.extra && lead ? lead.id : undefined);
+		if (!id) return undefined;
+		const b = shot.actors.find((x) => x.id === id);
+		if (!b) return undefined;
+		return actorPos(b, t, p);
+	};
+
+	/** World contact points for an actor's hands (reach), so hands meet instead of passing through bodies. */
+	const reachFor = (a: (typeof shot.actors)[number]): {L?: Vec3; R?: Vec3; w: number; partner?: {pos: Vec3; rotY: number; scale: number}} | undefined => {
+		const r = a.reach;
+		if (!r) return undefined;
+		const b = shot.actors.find((x) => x.id === r.to);
+		if (!b) return undefined;
+		const pa = actorPos(a, t, p);
+		const pb = actorPos(b, t, p);
+		const dx = pb[0] - pa[0];
+		const dz = pb[2] - pa[2];
+		const d = Math.hypot(dx, dz) || 1;
+		const ux = dx / d;
+		const uz = dz / d;
+		const sx = -uz; // lateral (perpendicular) direction
+		const sz = ux;
+		const sc = a.scale ?? 1;
+		const fy = pa[1]; // floor-relative, like the character rig (the floor offset is applied by the parent group)
+		const at = (along: number, lat: number, y: number): Vec3 => [pa[0] + ux * along + sx * lat, fy + y * sc, pa[2] + uz * along + sz * lat];
+		let L: Vec3 | undefined;
+		let R: Vec3 | undefined;
+		switch (r.point) {
+			case 'mid': // holding hands: the two inner hands meet palm-to-palm half-way (each stops on its side)
+				L = R = at(d / 2 - 0.14, 0, 1.12);
+				break;
+			case 'mid_high': // high five: palms meet above the heads
+				L = R = at(d / 2 - 0.14, 0, 2.75);
+				break;
+			case 'give': // hands either side of the held object
+				L = at(d / 2 - 0.1, 0.22, 1.45);
+				R = at(d / 2 - 0.1, -0.22, 1.45);
+				break;
+			case 'shoulder': // a hand resting ON TOP of the partner's near shoulder
+				L = R = at(d - 0.78 * sc, 0, 2.36);
+				break;
+			case 'chest': // palms against the partner's chest surface (hand thickness kept outside)
+				L = at(d - 0.56 * sc, 0.32, 1.62);
+				R = at(d - 0.56 * sc, -0.32, 1.62);
+				break;
+			case 'back': // arms around the partner, hands wrapping outside their arms
+				L = at(d + 0.05, 1.42, 1.78);
+				R = at(d + 0.05, -1.42, 1.78);
+				break;
+		}
+		const w = Math.min(1, Math.max(0, (t - (a.animStart ?? shot.start)) / 0.3));
+		return {L: r.hand === 'R' ? undefined : L, R: r.hand === 'L' ? undefined : R, w, partner: {pos: pb, rotY: b.rotY, scale: (b.scale ?? 1) * (sb.characters.find((c) => c.id === b.id)?.scale ?? 1)}};
+	};
 
 	/** World point the speech-bubble tail should touch: top of the speaker's tag (or head). */
 	const bubbleAnchor = (actorId: string): Vec3 | null => {
@@ -127,6 +185,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 
 	return (
 		<AbsoluteFill style={{backgroundColor: P.skyBottom}}>
+			<AbsoluteFill style={{filter: trs.blur > 0.02 ? `blur(${(trs.blur * 10).toFixed(2)}px)` : undefined}}>
 			<ThreeCanvas
 				width={width}
 				height={height}
@@ -137,10 +196,10 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				camera={{fov: 50, near: 0.1, far: 500, position: [0, 4, 16]}}
 			>
 				<CameraRig state={cam} />
-				<color attach="background" args={[P.skyBottom]} />
-				<fog attach="fog" args={[P.fog, P.fogNear, P.fogFar]} />
+				<color attach="background" args={[atmos.bg ?? P.skyBottom]} />
+				<fog attach="fog" args={[atmos.fog ?? P.fog, atmos.near ?? P.fogNear, atmos.far ?? P.fogFar]} />
 				<Lights shot={shot} flash={flash} floorY={floorY} />
-				<ReactiveSky
+				{atmos.noSky ? null : <ReactiveSky
 					lighting={shot.lighting}
 					body={shot.sky.body}
 					emotion={shot.sky.emotion}
@@ -149,8 +208,13 @@ export const Short: React.FC<Storyboard> = (sb) => {
 					camPos={cam.pos}
 					camDir={camDir}
 					flash={flash}
-				/>
-				<Environment env={shot.env} lighting={shot.lighting} t={t} />
+				/>}
+				{custom ? <CustomSet spec={custom} t={t} lighting={shot.lighting} /> : <Environment env={shot.env as EnvName} lighting={shot.lighting} t={t} />}
+				{shot.decor && shot.decor !== 'none' ? (
+					<group position={[0, floorY, 0]}>
+						<Decor decor={shot.decor} t={t} lighting={shot.lighting} />
+					</group>
+				) : null}
 				<group position={[0, floorY, 0]}>
 					{shot.actors.map((a, i) => {
 						const c = charMap.get(a.id);
@@ -163,6 +227,8 @@ export const Short: React.FC<Storyboard> = (sb) => {
 								p={p}
 								index={i}
 								showTag={a.extra ? showExtraTags : showTags}
+								lookTarget={lookTargetFor(a)}
+								reachTargets={reachFor(a)}
 								shotStart={shot.start}
 							/>
 						) : null;
@@ -170,10 +236,12 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				</group>
 				<group position={[0, floorY, 0]}>
 					<SceneProps props={shot.props} t={t} />
+					{shot.life > 0.01 ? <Life env={(custom?.base ?? (custom as {life?: string} | undefined)?.life ?? shot.env) as EnvName} lighting={shot.lighting} t={t} busy={shot.life} /> : null}
 				</group>
-				<Ambience env={shot.env} lighting={shot.lighting} t={t} focus={shot.camera.focus} floorY={floorY} />
+				<Ambience decor={shot.decor} env={(custom?.base ?? shot.env) as EnvName} lighting={shot.lighting} t={t} focus={shot.camera.focus} floorY={floorY} />
 					<Effects fx={shot.fx} t={t} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} actors={shot.actors} p={p} />
 			</ThreeCanvas>
+			</AbsoluteFill>
 
 			{/* grade: vignette + storm tint + lightning flash */}
 			<AbsoluteFill
@@ -183,7 +251,14 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				}}
 			/>
 			{flash > 0.02 ? <AbsoluteFill style={{backgroundColor: '#EAF2FF', opacity: flash * 0.55}} /> : null}
-			<ScreenFx shot={shot} t={t} cues={cues} width={width} height={height} flash={flash} />
+			<ScreenFx shot={shot} t={t} cues={cues} width={width} height={height} flash={flash} isCut={trs.isCut} />
+			{trs.streak > 0.02 ? (
+				<AbsoluteFill style={{background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0) 0px, rgba(255,255,255,0.10) 3px, rgba(255,255,255,0) 9px)', opacity: trs.streak}} />
+			) : null}
+			{trs.zoomBlur > 0.02 ? (
+				<AbsoluteFill style={{background: 'radial-gradient(ellipse at 50% 50%, rgba(255,255,255,0) 30%, rgba(255,255,255,0.55) 100%)', opacity: trs.zoomBlur}} />
+			) : null}
+			{trs.dip ? <AbsoluteFill style={{backgroundColor: trs.dip.color, opacity: Math.min(1, trs.dip.a)}} /> : null}
 
 			{shot.ui.map((u, i) => {
 				if (t < u.start || t >= u.end) return null;

@@ -80,7 +80,35 @@ def _segments(W: list[dict], moments: list[dict]) -> list[tuple[int, int, dict |
 
 PROP_NOUNS = [("car", r"\bcars?\b|\btruck"), ("crib", r"\bcribs?\b|\bbab(y|ies)\b"), ("curtains", r"\bcurtains?\b"),
               ("jar", r"\bjar\b"), ("backpack", r"\bbackpack|\bbag\b"), ("table", r"\btable\b"), ("cake", r"\bcake\b|\bcandles?\b"),
-              ("boulder", r"\b(rock|boulder)s?\b")]
+              ("boulder", r"\b(rock|boulder)s?\b"), ("stairs", r"\bstairs?\b|\bstaircase|\b(up|down|the|stone|front) steps\b"), ("door", r"\bdoors?\b"),
+              ("bus", r"\bbus\b"), ("bike", r"\bbikes?\b|\bbicycle"), ("ball", r"\bballs?\b"), ("books", r"\bbooks?\b|\bhomework\b"),
+              ("dog", r"\bdogs?\b|\bpupp(y|ies)\b"), ("cat", r"\bcats?\b|\bkittens?\b"), ("pumpkin", r"\bpumpkins?\b|jack-o"),
+              ("gift", r"\bgifts?\b|\bpresents?\b"), ("trophy", r"\btroph(y|ies)\b|\bmedal\b"), ("boat", r"\bboats?\b"),
+              ("bench", r"\bbench\b"), ("sign", r"\bsign\b")]
+
+# where a line happens (only used when the writer did not set env): preposition + place noun
+PLACES = [("classroom", r"class(room)?\b|lesson|teacher's desk"), ("school_hallway", r"hallway|lockers?|corridor|school\b"),
+          ("beach", r"beach|shore|sand\b"), ("underwater", r"under(water| the sea| the ocean)|sea ?floor|sea ?bed|reef|coral"),
+          ("forest", r"forest|woods|jungle"), ("cliff", r"cliff|canyon|edge|ledge|gorge"), ("museum", r"museum|gallery|exhibit"),
+          ("frozen_lake", r"frozen lake|lake|ice rink|on the ice"), ("rooftop", r"roof(top)?"),
+          ("stage", r"stage|talent show|concert|ceremony|auditorium|parade"), ("bedroom", r"bedroom|\bbed\b|her room|his room|my room"),
+          ("park_tree", r"park|playground|swing"), ("water_tower", r"water tower|tower"), ("suburban_street", r"street|road|house|home|driveway"),
+          ("town_square", r"town square|plaza|fountain|market")]
+PLACE_RX = re.compile(r"\b(in|at|on|to|into|under|across|inside|onto|near|by|from|over|through|down|up)\s+(the |a |an |his |her |my |our |their |its )?("
+                      + "|".join(f"(?P<{k}>{rx})" for k, rx in PLACES) + ")", re.I)
+DECOR_RX = [("halloween", r"halloween|trick-or-treat|jack-o"), ("winter", r"\bsnow|winter|christmas|blizzard"),
+            ("party", r"birthday|party|celebrat"), ("spooky", r"haunted|graveyard|cemetery|creepy")]
+LIGHT_RX = [("storm", r"\bstorm|thunder|lightning|pouring rain"), ("night", r"\b(night|midnight|moon(light)?|dark)\b"),
+            ("golden", r"\b(sunset|dusk|evening|golden hour|sunrise|dawn)\b")]
+
+
+def place_of(text: str) -> str | None:
+    if re.search(r"\b(under ?water|under the (sea|ocean|waves)|beneath the (sea|waves)|sea ?(floor|bed)|ocean floor|swam down)\b", text):
+        return "underwater"
+    m = PLACE_RX.search(text)
+    if not m:
+        return None
+    return next((k for k, _ in PLACES if m.group(k)), None)
 BURN = r"catch(es)? fire|caught fire|on fire|burst into flames|\bburn(s|ed|ing)?\b|went up in flames"
 
 
@@ -147,6 +175,7 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
             act.setdefault(aid, {}).update({k: v for k, v in kw.items() if v is not None})
 
     T = lambda rx: _word_time(W, rx, start)  # noqa: E731
+    raw = low
     # negated actions ("I can't fly", "never froze", "You can't drain...") are not staged
     low = re.sub(r"\b(can't|cannot|can not|couldn't|won't|don't|didn't|never|not|no longer)\s+(\w+\s+){0,2}?(\w+)",
                  lambda m: " " * len(m.group(0)), low)
@@ -240,6 +269,11 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
         if ptype == "car" and re.search(r"\blift", low):
             do(subj, prop="car", anim="lift", _at=T(r"^lift"))
             continue
+        if ptype == "stairs" and subj:
+            # "take / climb / run up the stairs": walk the subject up a real staircase
+            if re.search(r"\b(take|took|takes|climb\w*|walk\w*|ran|run|runs|up|go|went|goes)\b", low):
+                do(subj, move="stairs_up", anim="run" if re.search(r"\b(ran|run|runs|rush\w*)\b", low) else "walk", _at=T(r"^(take|took|climb|walk|ran|run|go|went|stairs)"))
+                cams[:0] = ["side_tracking", "wide_establishing"]
         if ptype == "crib":
             if subj:
                 do(subj, scale=0.55)
@@ -252,6 +286,42 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
             cams[:0] = ["wide_establishing", "medium_two"]  # show the thing that catches fire
         if not props and subj:
             do(subj, handFx="fire")
+    # --- two characters acting on each other
+    named = [c["id"] for c in story.get("characters", []) if c["id"] != subj and re.search(rf"\b{re.escape(c['name'].lower())}\b", low)]
+    partner = next((n for n in named if any(a["id"] == n for a in actors)), None) or (named[0] if named else target)
+    if partner and subj and partner != subj and not sv.get("interaction"):
+        INTER = [("fly_together", r"\b(flew|fly|flying) (together|with)\b|\bthey flew\b|\bflew (up )?(to|over) .* (together|with)"),
+                 ("hug", r"\bhug(s|ged|ging)?\b|\bembrac\w*"),
+                 ("hold_hands", r"\b(held|hold|holding|took|grabbed) (his|her|their|my|each other's|both) hands?\b|\bheld hands\b|\bholding hands\b"),
+                 ("give", r"\b(gave|gives|handed|hands|passed|offered)\b"),
+                 ("high_five", r"high[- ]?fiv\w*|fist[- ]bump"),
+                 ("push", r"\b(push|shov)\w*"),
+                 ("whisper", r"\bwhisper\w*"),
+                 ("comfort", r"hand on (his|her|their|my|\w+'s) shoulder|\bcomfort\w*|\bpatted\b"),
+                 ("laugh_at", r"laugh(ed|ing)? at|\bmock\w*|\bpointed at|\bteas\w*"),
+                 ("turn_away", r"turned (his|her|their) back|turned away|walked away from|look(ed)? down\b|\bignored\b"),
+                 ("walk_together", r"walked (home )?(together|with)|side by side"),
+                 ("look_at", r"\b(stared|looked|glanced|gazed) at\b")]
+        if re.search(r"(didn't|did not|wouldn't|won't|never) (even )?look (down|back|at)", raw):
+            INTER.insert(0, ("turn_away", r"\blook\b|\bnever\b|\bdidn"))
+        for kind, rx in INTER:
+            m = re.search(rx, low if kind != "turn_away" else raw)
+            if m:
+                _ensure(actors, partner)
+                spec = {"type": kind, "a": subj, "b": partner, "_t": T("^" + re.escape(clean(m.group(0).split()[0])[:4]))}
+                if kind == "give":
+                    spec["prop"] = "cup" if re.search(r"chocolate|cocoa|coffee|\btea\b|cups?|mugs?|soda|drinks?", low) else "jar" if "jar" in low else "cup"
+                sv["interaction"] = spec
+                cams[:0] = ["medium_two", "over_the_shoulder"] if kind not in ("walk_together", "fly_together") else ["side_tracking", "wide_establishing"]
+                act.setdefault(subj, {})["anim"] = "_interaction"
+                break
+    # carrying / holding a drink etc. (the ritual objects should be SEEN)
+    if re.search(r"\b(brought|brings|carried|carrying|held|holding|sipp\w*|drank|drinking)\b", low) and re.search(r"chocolate|cocoa|coffee|\btea\b|cups?|mugs?|soda|drinks?", low):
+        do(subj, prop="cup")
+    # lonely / empty moments: the world empties out
+    if re.search(r"\balone\b|\bempty\b|nobody (else|came)|by (him|her)self|deserted|\blonely\b|didn't come", low):
+        sv["life"] = 0.0
+
     # --- bodies in motion (first match wins for the anim)
     motions = [
         (r"\broll(ed|s|ing)?\b", "roll", "whoosh"),
@@ -275,7 +345,7 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
         (r"\bwav(e|ed|es)\b", "wave", None),
     ]
     for rx, anim, snd in motions:
-        if act.get(subj, {}).get("move") in ("sky_drop", "drop_in"):
+        if act.get(subj, {}).get("move") in ("sky_drop", "drop_in") or act.get(subj, {}).get("anim") == "_interaction":
             break
         m = re.search(rx, low)
         if not m:
@@ -325,11 +395,19 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
     # --- feelings
     for rx, ex in ((r"\bcr(y|ies|ied)|tears", "crying"), (r"\bsmil\w*", "happy"), (r"\b(scared|afraid|terrified)", "shocked"),
                    (r"\b(angry|furious|mad)\b", "angry"), (r"\bstared\b", "shocked")):
-        if re.search(rx, low):
-            do(subj, expression=ex)
+        mm = re.search(rx, low)
+        if mm:
+            tw = T("^" + re.escape(clean(mm.group(0).split()[0])[:4]))
+            if tw - start > 0.6:
+                do(subj, exprTimeline=[{"t": round(tw, 3), "e": ex}])
+            else:
+                do(subj, expression=ex)
             break
 
     # apply to actors (writer's explicit moment actors keep their anim unless inference found an action)
+    for kw in act.values():
+        if kw.get("anim") == "_interaction":
+            del kw["anim"]
     for aid, kw in act.items():
         a = _ensure(actors, aid) if not explicit_actors else next((x for x in actors if x["id"] == aid), None)
         if a is None:
@@ -398,6 +476,19 @@ def expand(story: dict, ts: dict) -> tuple[dict, dict]:
             text = " ".join(w["text"] for w in seg_w)
             st = seg_w[0]["start"]
             if auto_story and v.get("auto", True) and (m or {}).get("auto", True):
+                low_t = text.lower()
+                if "env" not in v and not (m and "env" in m):
+                    pl = place_of(low_t)
+                    if pl:
+                        sv["env"] = pl
+                if "lighting" not in v and not (m and "lighting" in m):
+                    lt = next((k for k, rx in LIGHT_RX if re.search(rx, low_t)), None)
+                    if lt:
+                        sv["lighting"] = lt
+                if "decor" not in sv:
+                    dc = next((k for k, rx in DECOR_RX if re.search(rx, low_t)), None) or story.get("decor")
+                    if dc:
+                        sv["decor"] = dc
                 prev_subject = infer(text, seg_w, sv, story, prev_subject, st) or prev_subject
             sv.pop("_explicit_actors", None)
             sv.pop("_moment_cams", None)

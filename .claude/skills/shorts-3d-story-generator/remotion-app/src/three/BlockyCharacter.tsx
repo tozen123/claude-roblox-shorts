@@ -274,7 +274,84 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 	const p = basePose(t, ph);
 	const s = Math.sin;
 	switch (anim) {
-		case 'idle':
+		case 'idle': {
+			// alive idle: weight shift, an occasional look around, small fidget
+			p.rotZ = Math.sin(t * 0.45 + ph) * 0.025;
+			p.y = Math.abs(Math.sin(t * 0.45 + ph)) * 0.015;
+			const look = Math.max(0, Math.sin(t * 0.37 + ph * 2.1)) ** 8;
+			p.headY += look * 0.45 * (Math.sin(ph * 5.3) > 0 ? 1 : -1);
+			p.armR = [p.armR[0] - Math.max(0, Math.sin(t * 0.29 + ph)) ** 10 * 0.35, p.armR[1]];
+			break;
+		}
+		case 'hug': {
+			// arms wrapped around the partner, slow happy sway
+			const k = ss(0, 0.3, at);
+			p.armL = [-1.3 * k, 0.55 * k];
+			p.armR = [-1.3 * k, -0.55 * k];
+			p.rotX = 0.12 * k;
+			p.z = 0.18 * k;
+			p.rotZ = Math.sin(t * 2.2 + ph) * 0.05 * k;
+			p.headZ = 0.18 * k;
+			p.headX = 0.12 * k;
+			break;
+		}
+		case 'give': {
+			const k = ss(0, 0.4, at);
+			p.armR = [-1.35 * k, 0.05];
+			p.rotX = 0.1 * k;
+			p.z = 0.2 * k;
+			p.headX = 0.08 * k;
+			break;
+		}
+		case 'receive': {
+			const k = ss(0.15, 0.5, at);
+			p.armL = [-1.15 * k, -0.08];
+			p.armR = [-1.15 * k, 0.08];
+			p.rotX = 0.06 * k;
+			p.headX = 0.1 * k;
+			break;
+		}
+		case 'high_five': {
+			const up = ss(0, 0.25, at);
+			const hit = bump(0.25, 0.55, at);
+			p.armR = [-2.55 * up * (1 - ss(0.9, 1.3, at)), 0.25];
+			p.y = 0.16 * hit;
+			p.rotZ = -0.08 * hit;
+			p.headX = -0.15 * up;
+			break;
+		}
+		case 'push': {
+			const k = ss(0.05, 0.2, at);
+			p.armL = [-1.55 * k, -0.12];
+			p.armR = [-1.55 * k, 0.12];
+			p.rotX = 0.28 * bump(0.05, 0.6, at) + 0.08;
+			p.z = 0.45 * k;
+			p.legL = -0.45 * k;
+			p.legR = 0.35 * k;
+			break;
+		}
+		case 'whisper': {
+			const k = ss(0, 0.3, at);
+			p.rotX = 0.16 * k;
+			p.headZ = 0.28 * k;
+			p.armR = [-2.15 * k, -0.6 * k];
+			p.z = 0.12 * k;
+			break;
+		}
+		case 'comfort': {
+			// the touching arm is driven by the reach solver (hand on the partner's shoulder)
+			const k = ss(0, 0.35, at);
+			p.headZ = -0.18 * k;
+			p.headX = 0.1 * k;
+			break;
+		}
+		case 'nod':
+			p.headX = 0.05 + Math.max(0, Math.sin(t * 6 + ph)) * 0.22;
+			break;
+		case 'listen':
+			p.headZ = 0.12 + Math.sin(t * 0.9 + ph) * 0.03;
+			p.headX = Math.max(0, Math.sin(t * 2.3 + ph)) ** 6 * 0.2;
+			p.armL = [-0.25, -0.15];
 			break;
 		case 'walk': {
 			const w = s(t * 9 + ph);
@@ -723,29 +800,116 @@ export type CharacterProps = {
 	showTag?: boolean;
 	/** shot start (fallback action clock when the planner gave no animStart) */
 	shotStart?: number;
+	/** world point the head turns toward (speaker, partner, a crowd's centre of attention) */
+	lookTarget?: [number, number, number];
+	/** world-space hand targets for contact with another character */
+	reachTargets?: {L?: [number, number, number]; R?: [number, number, number]; w: number; partner?: {pos: [number, number, number]; rotY: number; scale: number}};
 };
 
 /** World-space height of the floating tag centre above the feet (shared with Composition for bubble anchoring). */
 export const TAG_Y = 3.42;
 export const TAG_H = 0.7;
 
-export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0}) => {
+export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0, lookTarget, reachTargets}) => {
 	const ph = index * 1.7 + character.id.length * 0.61;
 	const start = actor.animStart ?? shotStart;
 	// frozen actors hold the pose they had when the ice hit
 	const tt = actor.frozen ? start + 0.4 : t;
 	const pose = poseFor(actor.anim, tt, ph, tt - start);
 	const flip = actor.flip ? -1 : 1;
-	const armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
-	const armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);
+	let armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
+	let armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);
 
 	const pos = actorPos(actor, t, p);
+	// hand contact: aim each arm at its target from the shoulder; if the target is closer than the
+	// arm, drop the arm so the hand LANDS on the point (no hand sinking into the other body)
+	if (reachTargets && reachTargets.w > 0) {
+		const sc0 = (actor.scale ?? 1) * character.scale;
+		const cy = Math.cos(-actor.rotY);
+		const sy = Math.sin(-actor.rotY);
+		const solve = (target: [number, number, number], side: -1 | 1): [number, number] => {
+			const wx = (target[0] - pos[0]) / sc0;
+			const wz = (target[2] - pos[2]) / sc0;
+			const lx = wx * cy + wz * sy - side * 1.5 * STUD; // actor-local, relative to the shoulder
+			const lz = -wx * sy + wz * cy;
+			const ly = (target[1] - pos[1]) / sc0 - (4 * STUD - 0.1) - pose.y;
+			const L = 1.0; // shoulder pivot -> palm
+			const h = Math.hypot(lx, lz);
+			let dx = lx;
+			let dy = ly;
+			let dz = lz;
+			if (Math.hypot(h, ly) < L) {
+				// target inside reach: keep its horizontal reach, hang the rest below the shoulder
+				dy = h < L ? -Math.sqrt(L * L - h * h) : ly;
+			}
+			const n = Math.hypot(dx, dy, dz) || 1;
+			dx /= n;
+			dy /= n;
+			dz /= n;
+			// surface guard: the arm is rigid (R6), so if the palm or forearm would end INSIDE the
+			// partner's body box, ease the arm back toward a relaxed hang (slightly outward) until clear
+			const pt = reachTargets.partner;
+			if (pt) {
+				const ox = side * 0.25;
+				const on = Math.hypot(ox, 1);
+				const rest: [number, number, number] = [ox / on, -1 / on, 0];
+				const inside = (u: number, v: [number, number, number]) => {
+					const lpx = side * 1.5 * STUD + v[0] * L * u;
+					const lpy = 4 * STUD - 0.1 + pose.y + v[1] * L * u;
+					const lpz = v[2] * L * u;
+					const cr = Math.cos(actor.rotY);
+					const sr = Math.sin(actor.rotY);
+					const wx2 = pos[0] + sc0 * (lpx * cr + lpz * sr);
+					const wz2 = pos[2] + sc0 * (-lpx * sr + lpz * cr);
+					const wy2 = pos[1] + sc0 * lpy;
+					const rx2 = wx2 - pt.pos[0];
+					const rz2 = wz2 - pt.pos[2];
+					const cp = Math.cos(-pt.rotY);
+					const sp = Math.sin(-pt.rotY);
+					const px = (rx2 * cp + rz2 * sp) / pt.scale;
+					const pz = (-rx2 * sp + rz2 * cp) / pt.scale;
+					const py = (wy2 - pt.pos[1]) / pt.scale;
+					// partner body (torso + arms + head) grown by half a hand
+					return Math.abs(px) < 2 * STUD + 0.24 && Math.abs(pz) < STUD / 2 + 0.24 && py > -0.1 && py < 6 * STUD;
+				};
+				for (let k = 1; k <= 10; k++) {
+					const v: [number, number, number] = [dx, dy, dz];
+					if (!inside(1, v) && !inside(0.6, v)) break;
+					const f = k / 10;
+					const m = [lerp(dx, rest[0], f), lerp(dy, rest[1], f), lerp(dz, rest[2], f)];
+					const mn = Math.hypot(m[0], m[1], m[2]) || 1;
+					dx = m[0] / mn;
+					dy = m[1] / mn;
+					dz = m[2] / mn;
+				}
+			}
+			const rz = Math.asin(Math.max(-1, Math.min(1, dx)));
+			const rx = Math.atan2(-dz, -dy);
+			return [rx, rz];
+		};
+		const blend = (a: [number, number], b: [number, number]): [number, number] => [lerp(a[0], b[0], reachTargets.w), lerp(a[1], b[1], reachTargets.w)];
+		if (reachTargets.L) armL = blend(armL, solve(reachTargets.L, -1));
+		if (reachTargets.R) armR = blend(armR, solve(reachTargets.R, 1));
+	}
 	const appear = appearScale(actor, t);
 
 	// deterministic blink: ~every 3.4s for 0.12s
 	const blinkPhase = (t + ph * 0.37) % 3.4;
 	const blink = blinkPhase < 0.12 && actor.expression !== 'shocked';
-	const face = faceTexture(actor.expression, blink);
+	// expression can change at exact word times
+	let expr = actor.expression;
+	for (const k of actor.exprTimeline ?? []) if (t >= k.t) expr = k.e;
+	const face = faceTexture(expr, blink && expr !== 'shocked');
+	// head turns toward what the character is attending to (eased, clamped like a real neck)
+	if (lookTarget) {
+		const dx = lookTarget[0] - pos[0];
+		const dz = lookTarget[2] - pos[2];
+		let a = Math.atan2(dx, dz) - actor.rotY;
+		a = Math.atan2(Math.sin(a), Math.cos(a));
+		pose.headY += Math.max(-0.85, Math.min(0.85, a)) * 0.85;
+	}
+	const holding = (actor.propFrom === undefined || t >= actor.propFrom) && (actor.propUntil === undefined || t < actor.propUntil);
+	const prop = holding ? actor.prop : 'none';
 
 	const tagText = useMemo(() => {
 		if (!actor.tag) return null;
@@ -789,13 +953,44 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 						<HB size={[STUD, 1.22 * STUD, STUD]} color={character.shirt} position={[0, 0.1 - 0.61 * STUD, 0]} r={0.035} />
 						<HB size={[STUD - 0.005, 0.78 * STUD, STUD - 0.005]} color={skin} position={[0, 0.1 - 1.22 * STUD - 0.39 * STUD, 0]} r={0.035} />
 						{actor.handFx && actor.handFx !== 'none' ? <HandFx type={actor.handFx} t={t} seed={i + index * 3} /> : null}
-						{i === 1 && actor.prop === 'phone' ? (
+						{i === 1 && prop === 'phone' ? (
 							<group position={[0, -1.0, 0.16]}>
 								<Box size={[0.26, 0.44, 0.06]} color="#1B1F2A" r={0.03} />
 								<Box size={[0.21, 0.36, 0.02]} color="#9FE8FF" emissive="#9FE8FF" emissiveIntensity={1.4} position={[0, 0, 0.035]} r={0.01} />
 							</group>
 						) : null}
-						{i === 1 && actor.prop === 'treat' ? (
+						{i === 1 && prop === 'cup' ? (
+							<group position={[0, -1.05, 0.2]}>
+								<mesh>
+									<cylinderGeometry args={[0.15, 0.12, 0.32, 14]} />
+									<meshStandardMaterial color="#FFFFFF" roughness={0.4} />
+								</mesh>
+								<mesh position={[0, 0.15, 0]}>
+									<cylinderGeometry args={[0.13, 0.13, 0.02, 14]} />
+									<meshStandardMaterial color="#6B3E26" />
+								</mesh>
+								<Box size={[0.06, 0.16, 0.12]} color="#FFFFFF" position={[0.17, 0, 0]} r={0.03} />
+								{Array.from({length: 3}, (_, k) => {
+									const cyc = (t * 0.6 + k / 3) % 1;
+									return (
+										<mesh key={k} position={[Math.sin(t * 2 + k) * 0.05, 0.25 + cyc * 0.45, 0]}>
+											<sphereGeometry args={[0.04 + cyc * 0.05, 8, 6]} />
+											<meshBasicMaterial color="#FFFFFF" transparent opacity={0.35 * (1 - cyc)} depthWrite={false} />
+										</mesh>
+									);
+								})}
+							</group>
+						) : null}
+						{i === 1 && prop === 'umbrella' ? (
+							<group position={[0, -1.0, 0]}>
+								<Box size={[0.05, 1.6, 0.05]} color="#2B2F38" position={[0, 0.75, 0]} r={0.02} />
+								<mesh position={[0, 1.6, 0]}>
+									<coneGeometry args={[1.0, 0.45, 8, 1, true]} />
+									<meshStandardMaterial color="#E03A3A" side={2} roughness={0.5} />
+								</mesh>
+							</group>
+						) : null}
+						{i === 1 && prop === 'treat' ? (
 							<group position={[0, -1.05, 0.14]}>
 								<Box size={[0.14, 0.34, 0.14]} color="#E9B872" r={0.03} position={[0, -0.05, 0]} />
 								<Box size={[0.3, 0.3, 0.3]} color="#FF8FB1" r={0.13} position={[0, 0.24, 0]} />
@@ -816,12 +1011,12 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 			</group>
 			</group>
 			{/* props carried by the whole body */}
-			{actor.prop === 'car' ? (
+			{prop === 'car' ? (
 				<group position={[0, 2.95 + pose.y, 0]} scale={0.42} rotation={[0, Math.PI / 2, 0]}>
 					<Car position={[0, 0, 0]} color="#3D7DD8" lighting="day" lights={false} />
 				</group>
 			) : null}
-			{actor.prop === 'jar' ? (
+			{prop === 'jar' ? (
 				<group position={[0, 2.0 + pose.y, 0.75]}>
 					<mesh>
 						<cylinderGeometry args={[0.32, 0.32, 0.6, 20]} />
@@ -830,7 +1025,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					<HandFx type="glow" t={t} seed={7} />
 				</group>
 			) : null}
-			{actor.prop === 'backpack' ? <Box size={[0.8, 0.85, 0.35]} color="#E8B04A" position={[0, 1.6 + pose.y, -0.45]} r={0.08} /> : null}
+			{prop === 'backpack' ? <Box size={[0.8, 0.85, 0.35]} color="#E8B04A" position={[0, 1.6 + pose.y, -0.45]} r={0.08} /> : null}
 			{actor.frozen ? (
 				<mesh position={[0, 1.45, 0]}>
 					<boxGeometry args={[1.85, 3.1, 1.1]} />

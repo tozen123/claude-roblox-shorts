@@ -29,6 +29,12 @@ The pipeline has 7 stages:
 
 Nothing is voiced or rendered until you approve the story.
 
+Places are not limited to the built-in sets. A story can design its own sets (a lighthouse, a
+backyard pool, a kitchen) from a scene kit of building pieces and free shapes. Preview them for free
+before rendering with `scripts/set_preview.py --workdir shorts-output/<slug>`. Characters stay inside
+each set's walls and out of solid objects. Hugs, hand-holding and other touches stop at the other
+character's body.
+
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code)
@@ -84,22 +90,6 @@ The Node packages install themselves the first time you render (takes 1 to 2 min
 
 5. Check `qa_report.md` in the same folder before posting.
 
-## Running stages by hand
-
-You can also run each step yourself. `SKILL` means `.claude/skills/shorts-3d-story-generator`.
-
-```bash
-python SKILL/scripts/01_generate_story.py --prompt "your idea"
-python SKILL/scripts/01_generate_story.py --workdir shorts-output/<slug> --approve
-python SKILL/scripts/02_generate_voice.py --workdir shorts-output/<slug>
-python SKILL/scripts/03_plan_storyboard.py --workdir shorts-output/<slug>
-python SKILL/scripts/04_prepare_assets.py --workdir shorts-output/<slug>
-python SKILL/scripts/05_render_video.py --workdir shorts-output/<slug>
-python SKILL/scripts/06_qa_validator.py --workdir shorts-output/<slug>
-```
-
-Tip: add `--preview 3,30,60` to the render step to get still frames quickly before a full render.
-
 ## Project layout
 
 ```
@@ -113,8 +103,3 @@ analysis/           Scripts used to measure reference videos
 shorts-output/      Your generated videos (not committed)
 ```
 
-## Notes
-
-- Keep your `.env` private. It is ignored by git.
-- Stories are written fresh each time. Do not copy other creators' scripts.
-- Only use music and sound effects you have permission to use.

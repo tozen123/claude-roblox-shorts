@@ -251,6 +251,53 @@ Cut frequency is 1.5–3.0 s in the body and ≤ 1.7 s inside the 0–5 s hook.
 | Sparkles | 18 four-point stars rising and twinkling around a character |
 | Confetti | 70 tumbling paper planes in 6 colours |
 
+### 4.4b Camera motion and transitions (measured: `analysis/camera_transitions.py`)
+
+| Reference set | Static | Push-in | Pan | Handheld | Cuts | Whips | Dips |
+|---|---|---|---|---|---|---|---|
+| all 15 (274 shots) | 42 % | 20 % | 14 % | 24 % | 94 % | 3 % | 3 % |
+
+The newer, faster references (Ocean, Animal Powers, Water & Fire, Pets, Horseman) hold continuous
+moving takes of 4.5–7.8 s (median) that follow the action. Never Let Go is mostly static cuts
+(median 2.6 s).
+
+The pipeline therefore uses:
+- **pan (no cut)** to carry the camera on to the next action in the same set;
+- **hard cuts** for new angles, dialogue turns and most changes of place;
+- **whips** only when motion carries across a change of place;
+- **a crash zoom** for arrivals;
+- **dips** for flashbacks (white) and time jumps (black);
+- **hard cuts only** in the 0–5 s hook.
+
+### 4.4c Story-relative sets
+
+The references build the places their scripts name:
+- an undersea kingdom, a reef and cliffs (Blue Line, Ocean);
+- a Halloween street (Horseman);
+- a canyon (Fly), a frozen lake and bus (Pets), a cliffside park (Animal Powers);
+- a museum at night (Night Exhibits), a game world (Controller);
+- battlefields and a ship (the POV videos).
+
+The renderer has 16 sets: the original 7 plus `classroom beach underwater forest cliff museum
+frozen_lake rooftop stage`. It also has 4 decor themes (`halloween winter party spooky`) and 23 story
+props. Places, lighting and decor are inferred from the line's words when the writer leaves them out.
+
+**Custom sets (scene kit).** Templates are a floor, not a ceiling: when the script names a place
+no template really is, the story defines it in `"sets"` from high-level pieces (houses, roads,
+rivers, towers, tents, campfires, playgrounds…) and free primitives/groups. Rules that keep sets
+believable:
+- Everything stands on the ground or on something that can hold it. A water tower gets its own
+  fenced lot; houses keep clear of it (never a roof under a tower).
+- Water is flat at ground level. Roads and paths lead somewhere. Backdrops sit behind the stage.
+- Every set has a walkable box (`bounds`) and solid footprints. Characters stay inside the box,
+  out of walls, furniture and water. A corridor exit walks away down the corridor, not through the lockers.
+- Side-by-side actors stand ≥ 2.2 apart: an R6 body with arms is about 2.1 wide.
+
+**Contact.** R6 arms are rigid (no elbow), so a touch is solved, not posed. Each interaction names a
+contact point on the partner (palm-to-palm, shoulder top, chest surface, around the back). The arm
+aims at it, and the stance distance is chosen so a rigid arm can land there. If the palm or forearm
+would still end inside the partner's body box, the arm eases back toward a relaxed hang until it is clear.
+
 ### 4.5b Staging: every sentence shows what it says
 
 `scripts/scene_director.py` splits beats into per-sentence moments and stages each one from its

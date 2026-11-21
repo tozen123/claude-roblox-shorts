@@ -224,7 +224,9 @@ class QA:
         missing = []
         for i, s in enumerate(shots):
             anim = bool(s["actors"]) or bool(s["fx"])
-            cue = bool(s["ui"]) or any(s["start"] - 0.25 <= x["t"] < s["end"] for x in self.sb["audio"]["sfx"])
+            # a cue makes a CUT readable; continuous camera moves (pan) and fades (dip) are not cuts
+            cue = bool(s["ui"]) or s.get("transition", "cut") in ("pan", "dip_black", "dip_white") or \
+                any(s["start"] - 0.25 <= x["t"] < s["end"] for x in self.sb["audio"]["sfx"])
             if not (s["camera"]["preset"] and anim and s["sky"]["emotion"] and cue):
                 missing.append(f"{s['id']}({'anim' if not anim else ''}{'cue' if not cue else ''})")
         self.check(g, "every shot: camera + animation + Sun/Moon emotion + UI/SFX cue", not missing,

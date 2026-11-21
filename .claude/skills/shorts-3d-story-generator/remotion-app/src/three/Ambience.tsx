@@ -10,7 +10,7 @@ import {glowTexture, puffTexture} from './textures';
  * ripples. Every particle is a closed-form function of global time t and a fixed seed.
  */
 
-type P = {env: EnvName; lighting: Lighting; t: number; focus: Vec3; floorY: number};
+type P = {env: EnvName; lighting: Lighting; t: number; focus: Vec3; floorY: number; decor?: string};
 
 const wrap = (v: number, lo: number, hi: number) => lo + ((((v - lo) % (hi - lo)) + (hi - lo)) % (hi - lo));
 
@@ -207,9 +207,50 @@ const Ripples: React.FC<P> = ({t, focus, floorY}) => {
 	);
 };
 
+/** Rising bubbles (underwater). */
+const Bubbles: React.FC<P> = ({t, focus, floorY}) => {
+	const rnd = useMemo(() => {
+		const r = seeded(1212);
+		return Array.from({length: 40}, () => [r() * 20 - 10, r() * 12 - 9, 0.6 + r() * 0.9, r(), 0.05 + r() * 0.12]);
+	}, []);
+	const glow = glowTexture();
+	return (
+		<group position={[focus[0], floorY, focus[2]]}>
+			{rnd.map((q, i) => {
+				const y = wrap(q[3] * 10 + t * q[2], 0, 10);
+				return (
+					<sprite key={i} position={[q[0] + Math.sin(t * 2 + i) * 0.15, y, q[1]]} scale={[q[4] * 2, q[4] * 2, 1]}>
+						<spriteMaterial map={glow} color="#DFF7FF" transparent opacity={0.7} depthWrite={false} toneMapped={false} />
+					</sprite>
+				);
+			})}
+		</group>
+	);
+};
+
+/** Falling snow. */
+const Snow: React.FC<P> = ({t, focus, floorY}) => {
+	const rnd = useMemo(() => {
+		const r = seeded(1313);
+		return Array.from({length: 70}, () => [r() * 30 - 15, r() * 12, r() * 20 - 14, 0.5 + r() * 0.6, r() * 6.28]);
+	}, []);
+	const glow = glowTexture();
+	return (
+		<group position={[focus[0], floorY, focus[2]]}>
+			{rnd.map((q, i) => (
+				<sprite key={i} position={[q[0] + Math.sin(t * 0.8 + q[4]) * 0.5, wrap(q[1] - t * q[3], 0, 12), q[2]]} scale={[0.14, 0.14, 1]}>
+					<spriteMaterial map={glow} color="#FFFFFF" transparent opacity={0.9} depthWrite={false} toneMapped={false} />
+				</sprite>
+			))}
+		</group>
+	);
+};
+
 export const Ambience: React.FC<P> = (p) => {
 	const {env, lighting} = p;
-	const interior = env === 'school_hallway' || env === 'bedroom';
+	if (env === 'underwater') return <Bubbles {...p} />;
+	if (env === 'frozen_lake' || p.decor === 'winter') return <Snow {...p} />;
+	const interior = env === 'school_hallway' || env === 'bedroom' || env === 'classroom' || env === 'museum' || env === 'stage';
 	const out: React.ReactNode[] = [];
 	if (interior) {
 		out.push(<Motes key="m" {...p} color={lighting === 'night' ? '#C9D6FF' : '#FFF1C8'} n={34} size={0.09} opacity={0.75} />);

@@ -38,7 +38,7 @@ const rotY = (v: Vec3, yaw: number): Vec3 => {
  * `dur` = shot length, `t` = global seconds (drift phase), `floorY` = environment floor height.
  * No shot is ever static: every preset pushes/tracks and adds a subtle handheld drift.
  */
-export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: number, floorY: number): CameraState => {
+export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: number, floorY: number, punch = true): CameraState => {
 	const p = easeInOut(Math.min(1, Math.max(0, localT / Math.max(0.001, dur))));
 	const z = cam.zoom;
 	const f: Vec3 = [cam.focus[0], cam.focus[1] + floorY, cam.focus[2]];
@@ -80,7 +80,7 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 	// never let the camera sink below the floor
 	pos[1] = Math.max(pos[1], floorY + 0.3);
 	// punch-in on every cut
-	fov *= 1 + 0.07 * (1 - easeOut(localT / 0.28));
+	if (punch) fov *= 1 + 0.07 * (1 - easeOut(localT / 0.28));
 	return {pos, look, fov};
 };
 

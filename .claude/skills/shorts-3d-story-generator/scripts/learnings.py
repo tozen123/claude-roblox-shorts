@@ -39,6 +39,9 @@ CURATED = [
     "Pick the story shape from all 15 references (story_archetypes.py); do not default to the Never Let Go tragedy. Most references are first person, triumphant or twist endings.",
     "Write lines literally and give each sentence its own cast: the scene director stages verbs and nouns per sentence (sneeze -> fire, lift -> car overhead, came -> villains drop in). Use moments for set/cast changes inside a beat.",
     "No piano/melodic SFX in this style: hits are low non-melodic booms, sparkles are shimmers; actions bring their own foley.",
+    "Name the place in the line (at the beach, under the sea, on the roof, in class) or set env per beat: 16 sets exist; scenes should follow the story, not stay in the default town.",
+    "Transitions are automatic: same set + next action = camera pan (no cut); keep hard cuts for the hook and angle changes; dips only for flashbacks/time jumps.",
+    "Two-character lines need an interaction (hug, give, push, laugh_at, turn_away, fly_together...): write the verb with both names, or set visual.interaction, so the pair is staged facing each other with eye contact.",
     "Say the numbers/names you want emphasised: digits and character names get bigger captions automatically.",
     "Floating number tags only when the world rule is a visible number (show_tags: true); do not add numbers to every story.",
     "The word 'love' and a crowd_cheer SFX spawn hearts; impact spawns a shockwave + camera shake; magic_chime spawns a burst on the number tag. Use them on purpose, not on every beat.",
@@ -47,6 +50,9 @@ CURATED = [
     "Captions are at the bottom (72 %); phone notifications at the top (12 %); keep bubbles short (<= 6 words) so they fit between.",
     "Preview with run.py --preview auto (one call, one contact sheet) before the full render; a full 2-minute render takes ~10 min.",
     "Rerunning Stage 3 is free: the ElevenLabs take is cached in <workdir>/.voice_cache.",
+    "Do not force every place into a template: design a custom set in story_draft \"sets\" (scene kit: pieces + primitives/groups) for places the script names, with stage/bounds; preview it with set_preview.py before Stage 3.",
+    "Sets must be physically plausible: objects on the ground or on a support (no water tower on a roof), flat water, walls bounding the walkable area; characters are clamped to bounds and kept out of solid footprints.",
+    "Touch is solved, not posed: interactions carry hand contact points; never stage two bodies closer than ~2.2 side by side (R6 width with arms ~2.1) or hands/arms clip.",
 ]
 
 

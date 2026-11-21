@@ -30,7 +30,7 @@ HOOK_WINDOW = 5.0
 HOOK_MAX_SHOT = 1.7
 MAX_SHOT = 2.8
 MIN_SHOT = 0.75
-SPACING = 1.9
+SPACING = 2.3  # an R6 body incl. arms is ~2.1 wide: side-by-side actors must not clip
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
 WHOOSH_CUT_VOL = 0.09  # soft cue on otherwise-silent cuts (was 0.16)
 SFX_VOL = {"fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.5, "thud": 0.5, "poof": 0.45, "boom": 0.5, "riser": 0.35,
@@ -59,6 +59,7 @@ class Planner:
         self.words = ts["words"]
         self.duration = float(ts["duration"])
         self.chars = {c["id"]: dict(c) for c in story["characters"]}
+        self.sets: dict = story.get("sets", {}) or {}
         self.npcs: dict[str, dict] = {}
         self.shots: list[dict] = []
         self.sfx: list[dict] = []
@@ -90,13 +91,15 @@ class Planner:
     # ------------------------------------------------------------ blocking
     def block(self, v: dict, env: str, bs: float = 0.0, be: float = 0.0) -> tuple[list[dict], list[float]]:
         """Returns (actors with pos/to for the whole beat, focus point)."""
-        z0 = ENV_Z.get(env, 0.0)
+        spec = self.sets.get(env)
+        z0 = (spec.get("stage") or [0, 0])[-1] if spec else ENV_Z.get(env, 0.0)
+        sx0 = (spec.get("stage") or [0, 0])[0] if spec else 0.0
         main = v.get("actors", [])
         n = len(main)
         out = []
         for i, a in enumerate(main):
             self.ensure_char(a["id"])
-            x = (i - (n - 1) / 2) * SPACING
+            x = sx0 + (i - (n - 1) / 2) * SPACING
             anim = a.get("anim", "idle")
             pos = list(a["pos"]) if "pos" in a else [x, 0.0, z0]
             rot = 0.0
@@ -112,9 +115,11 @@ class Planner:
                 to, pos, rot = pos, [pos[0] - 7, pos[1], pos[2]], 1.25
             elif mv == "enter_right":
                 to, pos, rot = pos, [pos[0] + 7, pos[1], pos[2]], -1.25
-            elif mv == "exit_right":
+            if mv in ("exit_right", "exit_left", "flee"):
+                a = dict(a, _exit=True)
+            if mv == "exit_right":
                 to, rot = [pos[0] + 8, pos[1], pos[2]], 1.25
-            elif mv == "exit_left":
+            if mv == "exit_left":
                 to, rot = [pos[0] - 8, pos[1], pos[2]], -1.25
             elif mv == "rise":
                 to = [pos[0], pos[1] + 4.5, pos[2]]
@@ -127,6 +132,8 @@ class Planner:
                 rot = math.pi
             elif mv == "approach":
                 to, pos = pos, [pos[0], pos[1], pos[2] - 6]
+            elif mv == "stairs_up":
+                to = None  # resolved after the staircase prop is placed
             elif mv == "flee":
                 to, rot = [pos[0] + 9, pos[1], pos[2] - 3], 2.0
             elif mv == "retreat":
@@ -145,7 +152,13 @@ class Planner:
                      "flip": bool(a.get("flip", n >= 2 and i >= n / 2 and anim in ("hold_hands", "wave", "point", "phone")))}
             at = float(a.get("_at", bs))
             actor["animStart"] = round(at, 3)
-            for k in ("handFx", "frozen"):
+            if a.get("_exit"):
+                actor["_exit"] = True
+            if a.get("move") in ("climb_up", "climb_down", "stairs_up"):
+                actor["_climb"] = True
+            if mv == "stairs_up":
+                actor["_stairs"] = True
+            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "propFrom", "propUntil"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
             if mv in ("drop_in", "sky_drop"):
@@ -180,6 +193,9 @@ class Planner:
                 actor["tag"] = tag
             out.append(actor)
 
+        self.stage_interaction(v, out, bs, be)
+        self.constrain(env, out)
+
         # focus = centroid of the principal actors (mid-path if they move)
         if out:
             pts = [lerp3(a["pos"], a.get("to", a["pos"]), 0.5) for a in out]
@@ -202,7 +218,7 @@ class Planner:
             cid = f"npc{10 + j}"
             self.ensure_char(cid)
             back = 0.8 if not main else 2.8
-            c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 1.75, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
+            c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 2.2, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
                  "rotY": round(-0.1 * (j - (k - 1) / 2), 3), "anim": v.get("crowd_anim", "idle"),
                  "expression": v.get("crowd_expr", "happy"), "prop": "none", "flip": False, "extra": True}
             if tags and self.show_tags:
@@ -408,6 +424,16 @@ class Planner:
                     self.sfx.append({"file": "thud.wav", "t": round(t0, 3), "volume": SFX_VOL["thud"]})
                     self.sfx.append({"file": "impact.wav", "t": round(t0, 3), "volume": 0.45})
             props = self.place_props(v, actors, bs)
+            for a in actors:  # walk up the staircase that was just placed next to them
+                if a.pop("_stairs", False):
+                    st_ = next((q for q in props if q["type"] == "stairs"), None)
+                    if st_:
+                        sx, sz = st_["pos"][0], st_["pos"][2]
+                        t0 = a.get("animStart", bs)
+                        a["path"] = {"from": [round(sx - 0.9, 3), 0.0, sz], "to": [round(sx + 3.6, 3), 2.4, sz],
+                                     "start": round(t0, 3), "end": round(max(t0 + 1.2, be), 3), "ease": "linear"}
+                        a["pos"], a["rotY"] = [round(sx - 0.9, 3), 0.0, sz], round(math.pi / 2, 3)
+                        a["to"] = [round(sx + 3.6, 3), 2.4, sz]
             hot = [p_ for p_ in props if "burnAt" in p_ and bs <= p_["burnAt"] <= be + 0.5]
             if hot:
                 pts = [a.get("to", a["pos"]) for a in actors if not a.get("extra")] + [p_["pos"] for p_ in hot]
@@ -486,6 +512,9 @@ class Planner:
                     "sky": sky, "camera": cam, "actors": sub,
                     "fx": [f for f in fx if f["start"] < s1 and f["end"] > s0],
                     "props": props,
+                    **({"floor": float(self.sets[env].get("floor", 0)), "interior": bool(self.sets[env].get("interior", False))} if env in self.sets else {}),
+                    "decor": v.get("decor", "none"),
+                    "life": v.get("life", 1.0),
                     "ui": [], "text": sb["text"] if j == 0 else "",
                 })
             if last_beat:
@@ -504,9 +533,199 @@ class Planner:
             prev = self.shots[-2]["camera"]["preset"] if len(self.shots) > 1 else None
             last["camera"] = {**last["camera"], "preset": "medium_two" if prev != "medium_two" else "low_angle_hero", "zoom": 1.0}
         self.auto_fx()
+        self.assign_transitions()
         return self.assemble(act_start)
 
-    PROP_OFFSET = {"car": (2.4, -0.8), "crib": (0.0, -0.05), "curtains": (1.9, -1.1), "jar": (0.9, 0.4), "backpack": (0.8, 0.3),
+    # type: (distance, rotY a, rotY b, anim a, anim b, flip b)
+    # type: (distance, rotY a, rotY b, anim a, anim b, flip b, reach a, reach b)
+    # reach = (contact point, hand) — 'inner' = the hand on the partner's side; distances keep bodies
+    # and arms from overlapping (two R6 bodies with arms are ~2.1 wide side by side)
+    INTERACTIONS = {
+        "hug": (1.05, 1.4, -1.4, "hug", "hug", False, ("back", "both"), ("back", "both")),
+        "hold_hands": (2.25, 0.2, -0.2, "idle", "idle", False, ("mid", "inner"), ("mid", "inner")),
+        "give": (1.75, 1.2, -1.2, "give", "receive", False, ("give", "R"), ("give", "both")),
+        "high_five": (1.7, 1.2, -1.2, "high_five", "high_five", False, ("mid_high", "R"), ("mid_high", "L")),
+        "push": (1.75, 1.3, -1.3, "push", "hit", False, ("chest", "both"), None),
+        "whisper": (1.45, 1.4, -0.3, "whisper", "listen", False, None, None),
+        "comfort": (2.45, 0.35, -0.35, "comfort", "sad", False, ("shoulder", "inner"), None),
+        "laugh_at": (2.2, 1.0, -0.4, "laugh", "sad", False, None, None),
+        "turn_away": (1.9, 2.6, -1.1, "sad", "reach", False, None, None),
+        "walk_together": (2.25, 0.0, 0.0, "walk", "walk", False, ("mid", "inner"), ("mid", "inner")),
+        "fly_together": (2.25, 0.2, -0.2, "float", "float", False, ("mid", "inner"), ("mid", "inner")),
+        "look_at": (1.9, 0.9, -0.9, None, None, False, None, None),
+    }
+
+    def stage_interaction(self, v: dict, out: list[dict], bs: float, be: float) -> None:
+        """Two characters doing something TO / WITH each other: safe distance, facing, complementary
+        poses, eye contact, hand CONTACT points (solved in the renderer so hands meet instead of
+        sinking into bodies) and a timed prop hand-off. The pair keeps its centre."""
+        it = v.get("interaction")
+        if not it or it.get("type") not in self.INTERACTIONS:
+            return
+        A = next((a for a in out if a["id"] == it.get("a")), None)
+        B = next((a for a in out if a["id"] == it.get("b")), None)
+        if not A or not B or A is B:
+            return
+        d, ra, rb, an_a, an_b, flip_b, reach_a, reach_b = self.INTERACTIONS[it["type"]]
+        t0 = float(it.get("_t", bs + 0.15))
+        cx = (A["pos"][0] + B["pos"][0]) / 2
+        z = (A["pos"][2] + B["pos"][2]) / 2
+        a_left = A["pos"][0] <= B["pos"][0]
+        if not a_left and it["type"] != "walk_together":
+            ra, rb = -abs(ra), abs(rb)  # mirror so the pair still faces each other
+        if a_left:
+            A["pos"], B["pos"] = [cx - d / 2, A["pos"][1], z], [cx + d / 2, B["pos"][1], z]
+        else:
+            A["pos"], B["pos"] = [cx + d / 2, A["pos"][1], z], [cx - d / 2, B["pos"][1], z]
+        for x in (A, B):
+            x.pop("to", None)
+            x.pop("path", None)
+        A["rotY"], B["rotY"] = round(ra, 3), round(rb, 3)
+        if an_a:
+            A["anim"], A["animStart"] = an_a, round(t0, 3)
+        if an_b:
+            B["anim"], B["animStart"] = an_b, round(t0 + (0.2 if it["type"] in ("push", "give") else 0.0), 3)
+        B["flip"] = flip_b
+        A["lookAt"], B["lookAt"] = B["id"], A["id"]
+        for X, Y, rc, left in ((A, B, reach_a, a_left), (B, A, reach_b, not a_left)):
+            if rc:
+                point, hand = rc
+                if hand == "inner":
+                    hand = "R" if left else "L"
+                X["reach"] = {"to": Y["id"], "point": point, "hand": hand}
+        if it["type"] == "give":
+            prop = it.get("prop", "cup")
+            A["prop"], B["prop"] = prop, prop
+            A["propUntil"] = B["propFrom"] = round(t0 + 0.55, 3)
+        if it["type"] in ("walk_together", "fly_together"):
+            dz = 3.0 if it["type"] == "walk_together" else 0.0
+            dy = 3.5 if it["type"] == "fly_together" else 0.0
+            for x in (A, B):
+                q = x["pos"]
+                x["path"] = {"from": [round(q[0], 3), q[1], round(q[2] - dz, 3)], "to": [round(q[0], 3), q[1] + dy, round(q[2], 3)],
+                             "start": round(t0, 3), "end": round(max(t0 + 1.0, be), 3), "ease": "inout"}
+        if it["type"] == "laugh_at":
+            B["expression"] = "sad"
+            A["expression"] = "happy"
+        if it["type"] == "push":
+            B["expression"] = "shocked"
+        A["_pair"] = B["_pair"] = True
+
+    # ---------------- walkable space: characters never walk through walls / furniture
+    # bounds (x0, x1, z0, z1) in set coordinates; obstacles = rectangles (x0, z0, x1, z1)
+    ENV_BOUNDS = {
+        "town_square": (-11, 11, -3.4, 9), "suburban_street": (-30, 30, -2.9, 12), "water_tower": (-4.2, 4.2, 2.0, 4.9),
+        "school_hallway": (-4.2, 4.2, -55, 5), "park_tree": (-20, 20, -2.6, 10), "storm_sky": (-25, 25, -8.2, 6),
+        "bedroom": (-12, 12, -3.9, 10), "classroom": (-12, 12, -3.6, 10), "beach": (-20, 20, -4, 10), "underwater": (-20, 20, -6, 10),
+        "forest": (-20, 20, -3, 10), "cliff": (-30, 30, -3.9, 10), "museum": (-20, 20, -3.4, 10), "frozen_lake": (-20, 20, -20, 10),
+        "rooftop": (-14, 14, -13, 7), "stage": (-11, 11, -8.4, 2.6),
+    }
+    ENV_OBSTACLES = {
+        "bedroom": [(-7.6, -4.5, -2.8, 1.3), (3.8, -4.2, 8.2, -1.9)],
+        "town_square": [(-3, -9.5, 3, -3.6), (-12.5, -7, -9, -3.7), (9, -7, 12.5, -3.7)],
+        "park_tree": [(-4.4, -5.6, -2.4, -3.4), (4.6, -12.5, 13.4, -3.6)],
+        "school_hallway": [(-5.2, -10.4, -3.9, -7.6), (3.9, -6.7, 5.2, -5.3)],
+    }
+
+    def set_bounds(self, env: str):
+        spec = self.sets.get(env)
+        if spec:
+            bx = spec.get("bounds", {})
+            sx, sz = (spec.get("stage") or [0, 0])[:2]
+            return (bx.get("x", [sx - 22, sx + 22]) + bx.get("z", [sz - 9, sz + 10])), self.custom_obstacles(spec)
+        return self.ENV_BOUNDS.get(env, (-25, 25, -10, 10)), self.ENV_OBSTACLES.get(env, [])
+
+    @staticmethod
+    def custom_obstacles(spec: dict) -> list:
+        """Rough footprints of a custom set's solid elements."""
+        out = []
+        for e in spec.get("elements", []):
+            if e.get("walkable"):
+                continue  # e.g. the pool they splash into, a stage they stand on
+            k, at = e.get("kind"), e.get("at") or [0, 0]
+            x, z = (at[0], at[-1]) if len(at) in (2, 3) else (0, 0)
+            sc = e.get("scale", 1)
+            if k in ("house",):
+                out.append((x - 3.6 * sc, z - 3.4 * sc, x + 3.6 * sc, z + 3.4 * sc))
+            elif k in ("building", "box", "pool", "water", "river", "stall", "car") and e.get("size"):
+                w, dd = e["size"][0], e["size"][-1]
+                out.append((x - w / 2, z - dd / 2, x + w / 2, z + dd / 2))
+            elif k in ("tree", "rock", "statue", "campfire", "tent", "cylinder"):
+                r = 0.8 * sc
+                out.append((x - r, z - r, x + r, z + r))
+            elif k in ("water_tower",):
+                out.append((x - 5.6, z - 5.6, x + 5.6, z + 5.6))
+            elif k in ("pond",) or (k == "water" and e.get("radius")):
+                r = e.get("radius", 5)
+                out.append((x - r, z - r, x + r, z + r))
+            elif k == "wall" and e.get("to"):
+                b = e["to"]
+                th = e.get("width", 0.5) / 2 + 0.2
+                out.append((min(x, b[0]) - th, min(z, b[-1]) - th, max(x, b[0]) + th, max(z, b[-1]) + th))
+        return out
+
+    def constrain(self, env: str, out: list[dict]) -> None:
+        """Keep every character inside the walkable space and out of obstacles (positions and path
+        ends); an exit that would hit a corridor wall becomes walking away down the corridor; two
+        unrelated characters never overlap."""
+        (x0, x1, z0, z1), obst = self.set_bounds(env)
+
+        def fix(q):
+            if q is None:
+                return q
+            x, y, z = q
+            x, z = min(max(x, x0), x1), min(max(z, z0), z1)
+            for (ax, az, bx, bz) in obst:
+                m = 0.55
+                if ax - m < x < bx + m and az - m < z < bz + m:
+                    # push out through the nearest side
+                    cands = [(x - (ax - m), (ax - m, z)), ((bx + m) - x, (bx + m, z)), (z - (az - m), (x, az - m)), ((bz + m) - z, (x, bz + m))]
+                    _, (x, z) = min(cands, key=lambda c: c[0])
+            return [round(x, 3), y, round(z, 3)]
+
+        for a in out:
+            if a.pop("_climb", False) or a.get("move") in ("climb_up", "climb_down"):
+                a.pop("_exit", None)
+                continue
+            wants = a.get("to") or (a.get("path") or {}).get("to")
+            if a.pop("_exit", False) and wants and not (x0 <= wants[0] <= x1) and z0 < -15:
+                # corridor: walk away down it instead of into the lockers
+                q = a["pos"]
+                a["to"] = [q[0], q[1], max(z0 + 2, q[2] - 14)]
+                a["rotY"] = round(math.pi, 3)
+                if a.get("path"):
+                    a["path"]["to"] = list(a["to"])
+            a["pos"] = fix(a["pos"])
+            if a.get("to"):
+                a["to"] = fix(a["to"])
+            if a.get("path"):
+                pth = a["path"]
+                f, t_ = pth["from"], pth["to"]
+                if f[1] < 4:  # drops from the sky keep their height; x/z still constrained
+                    pth["from"] = fix(f)
+                else:
+                    ff = fix([f[0], 0, f[2]])
+                    pth["from"] = [ff[0], f[1], ff[2]]
+                pth["to"] = fix(t_)
+        mains = [a for a in out if not a.get("extra")]
+        for i, a in enumerate(mains):
+            for b in mains[i + 1:]:
+                if a.get("_pair") and b.get("_pair"):
+                    continue
+                dx = b["pos"][0] - a["pos"][0]
+                dz = b["pos"][2] - a["pos"][2]
+                dist = math.hypot(dx, dz)
+                if dist < 2.2:
+                    push = (2.2 - dist) / 2 + 0.01
+                    sgn = 1 if dx >= 0 else -1
+                    a["pos"] = fix([a["pos"][0] - sgn * push, a["pos"][1], a["pos"][2]])
+                    b["pos"] = fix([b["pos"][0] + sgn * push, b["pos"][1], b["pos"][2]])
+        for a in out:
+            a.pop("_pair", None)
+
+    PROP_OFFSET = {"stairs": (-1.3, -0.3), "door": (2.2, -1.4), "bus": (5.5, -3.5), "bike": (1.6, 0.2), "ball": (1.2, 0.8), "books": (1.0, 0.4),
+                   "dog": (1.4, 0.6), "cat": (-1.3, 0.6), "pumpkin": (1.3, 0.5), "gift": (1.1, 0.6), "trophy": (1.1, 0.4), "boat": (3.5, -3.0),
+                   "tree": (3.0, -2.0), "bench": (2.4, -1.2), "sign": (-2.4, -1.0), "car": (2.4, -0.8), "crib": (0.0, -0.05), "curtains": (1.9, -1.1), "jar": (0.9, 0.4), "backpack": (0.8, 0.3),
                    "table": (2.0, -0.5), "cake": (1.1, 0.6), "boulder": (2.2, -0.6)}
 
     def place_props(self, v: dict, actors: list[dict], bs: float) -> list[dict]:
@@ -578,7 +797,61 @@ class Planner:
                 add("hearts", x["t"], 3.0, 2.9, "#FF5A8A")
         for w in self.words:
             if clean(w["text"]) in ("love", "loved", "loves"):
-                add("hearts", w["start"], 2.4, 2.9, "#FF5A8A")
+                sh = shot_at(w["start"])
+                sad = sh and (sh["sky"]["emotion"] in ("crying", "frowning") or any(
+                    a.get("expression") in ("sad", "crying", "angry") for a in sh["actors"] if not a.get("extra")))
+                if not sad:  # never float cartoon hearts over a heartbreaking line
+                    add("hearts", w["start"], 2.4, 2.9, "#FF5A8A")
+
+    TIME_SKIP = re.compile(r"\b(later|next (morning|day|night|week)|that night|by (morning|spring|summer|winter|fall)|one day|the next day|"
+                           r"weeks later|months later|years later)\b", re.I)
+    TIME_SOFT = re.compile(r"\b(every (night|morning|day)|now,|after that)\b", re.I)  # only at an act change
+    FLASHBACK = re.compile(r"\b(ago|once before|long before|back then|used to|years earlier|when (i|he|she) was)\b", re.I)
+
+    def assign_transitions(self) -> None:
+        """Decide how each shot begins (measured in the references: long continuous moving takes that
+        follow the action, hard cuts for rhythm, occasional dips for time jumps).
+          same set, a new moment (next sentence/action)  -> pan: the camera glides on to it, no cut
+          same set, another angle of the same moment     -> alternate cut / pan for rhythm
+          dialogue turn (a bubble starts)                -> cut (shot / reverse shot)
+          new set + flashback words                      -> dip to white
+          new set + time-jump words                      -> dip to black
+          new set + an arrival / big reveal              -> crash zoom
+          new set while someone runs / flies / dodges    -> whip pan
+          any other change of set                        -> hard cut (refs: 94 % cuts, 3 % whips, 3 % dips)
+          inside the 0-5 s hook                          -> hard cuts only (fast hook rhythm)"""
+        pans_row = 0
+        for k, sh in enumerate(self.shots):
+            if k == 0:
+                sh["transition"] = "cut"
+                continue
+            pr = self.shots[k - 1]
+            text = sh.get("text", "")
+            first_of_moment = bool(text)
+            bubble_start = any(u["type"] == "bubble" and abs(u["start"] - sh["start"]) < 0.6 for u in sh["ui"])
+            arrival = any(f["type"] in ("portal", "shockwave", "explosion") and 0 <= f["start"] - sh["start"] < 1.2 for f in sh["fx"]) or \
+                any(a.get("path") and a["path"]["from"][1] > 5 for a in sh["actors"])
+            if sh["start"] < HOOK_WINDOW + 0.3:
+                tr = "cut"
+            elif sh["env"] != pr["env"] or sh["lighting"] != pr["lighting"]:
+                if self.FLASHBACK.search(text):
+                    tr = "dip_white"
+                elif self.TIME_SKIP.search(text) or (self.TIME_SOFT.search(text) and sh["act"] != pr["act"]):
+                    tr = "dip_black"
+                elif arrival:
+                    tr = "zoom"
+                elif any(a["anim"] in ("run", "fly", "dodge", "roll") for a in pr["actors"] + sh["actors"] if not a.get("extra")):
+                    tr = "whip"  # motion carries across the change of place
+                else:
+                    tr = "cut"
+            elif bubble_start:
+                tr = "cut"
+            elif first_of_moment:
+                tr = "pan" if pans_row < 2 else "cut"
+            else:
+                tr = "pan" if (k % 2 == 0 and pans_row < 1 and sh["end"] - sh["start"] > 1.2) else "cut"
+            pans_row = pans_row + 1 if tr == "pan" else 0
+            sh["transition"] = tr
 
     def enforce_hook(self) -> None:
         """Hard guarantee: first cut < 3.5s and >= 2 cuts in the first 5s (split shots if a beat ran long)."""
@@ -633,7 +906,7 @@ class Planner:
             bgm.append({"file": "rain_thunder.wav", "start": round(max(0, a - 0.3), 3), "end": round(min(dur, b + 0.3), 3), "volume": 1.1})
         # every cut gets an audible/visible cue: shots with no UI and no SFX get a soft whoosh on the cut
         for k, s in enumerate(self.shots):
-            if k == 0 or s["ui"]:
+            if k == 0 or s["ui"] or s.get("transition") in ("pan", "dip_black", "dip_white"):
                 continue
             if not any(s["start"] - 0.25 <= x["t"] < s["end"] for x in self.sfx):
                 self.sfx.append({"file": "whoosh.wav", "t": round(max(0.0, s["start"] - 0.12), 3), "volume": WHOOSH_CUT_VOL})
@@ -652,6 +925,7 @@ class Planner:
             "characters": chars,
             "captions": caps,
             "shots": self.shots,
+            "sets": self.sets,
         }
 
 

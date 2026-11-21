@@ -49,7 +49,13 @@ tell the user it is preview-quality only.
      part", self-intro, nickname paid off, a mentor's line repeated until it clicks, planted
      object/trait, everyone failing one by one, "anyone except me", micro-beat climax, "Now, every…"
      ending that flips the rule, full-circle last line).
-4. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
+4. **Design the places.** For every place the story names that no built-in set really is (a
+   lighthouse, a throne room, a rocket pad, grandma's porch, a night camp), build it in `"sets"`
+   with the scene kit (schema below) instead of settling for the nearest template. Be creative but
+   physically plausible: things stand on the ground or on something that can hold them (a water
+   tower on its own lot, never on a roof), water is flat and at ground level, roads lead somewhere,
+   walls enclose the walkable area, backdrop pieces sit behind the stage (z < stage − 3).
+5. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
    Fix every `[x]`; fix act-balance, length and craft-device warnings unless deliberate. The card
    shows the shape, the devices used and a runtime estimate from the voice's learned pace.
 
@@ -123,24 +129,79 @@ negations ("I can't fly") are skipped:
   Only the one nearest "catch fire" burns.
 - **Matching SFX and an action framing** come with every action.
 
+- **Places come from the words** when a beat has no `env`. With a preposition ("at the beach",
+  "under the sea", "on the roof", "in class", "across the frozen lake") the moment moves to that
+  set. "night / sunset / storm" set the lighting. "birthday / Halloween / snow" add decor.
+- **Stairs are real:** "take / climb / run up the stairs" places a staircase and walks the actor up
+  it, with a tracking camera.
+- **Transitions** are decided per shot (the references are 94 % hard cuts, but the newer ones hold
+  4.5–7.8 s continuous moving takes):
+  - **pan:** the next action in the same set; the camera glides on with no cut.
+  - **cut:** another angle, a dialogue turn, or a new place.
+  - **whip:** a new place while someone runs, flies or dodges.
+  - **zoom:** an arrival.
+  - **dip to white:** a flashback ("ago").
+  - **dip to black:** a time jump ("later", "that night").
+  - **hook:** hard cuts only in the first 5 s.
+
+- **Every set is inhabited:** walkers, joggers, chatting friends, kids playing, dog walkers,
+  skaters, students at lockers and an audience go about their day behind the action. There are fewer
+  at night and in storms, and none in lonely moments. The hallway is a deep corridor, and the storm
+  street opens onto a receding avenue.
+
 Write the line literally ("Babies sneeze, and the curtains catch fire") and give each sentence the
 right cast. Override with `moments` when a sentence needs its own set or cast. `"auto": false` on a
 beat or moment turns inference off.
 
 | key | values |
 |---|---|
-| `env` | `town_square suburban_street water_tower school_hallway park_tree storm_sky bedroom` |
+| `env` | a built-in set `town_square suburban_street water_tower school_hallway park_tree storm_sky bedroom classroom beach underwater forest cliff museum frozen_lake rooftop stage`, **or the name of a custom set in `"sets"`** — the place the line names (references build the story's own places) |
+| `decor` | `halloween winter party spooky` themed dressing on any set (also inferred from words; story-level `"decor"` applies everywhere) |
 | `lighting` / `sky` | `day golden night storm` / `smiling worried frowning crying` (`sky_body` auto) |
 | `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking` |
 | `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`happy excited neutral sad shocked crying angry`), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
 | `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
 | action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
 | more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack`), `move` (+ `drop_in portal_in sky_drop flee`) |
-| `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder`; `at: [x, z]` to place exactly |
+| `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder stairs door bus bike ball books dog cat pumpkin gift trophy boat tree bench sign`; `at: [x, z]` to place exactly |
+| `interaction` | `{"type": "hug", "a": "max", "b": "eli"}` — `hug hold_hands give high_five push whisper comfort laugh_at turn_away walk_together fly_together look_at` (+ `"prop": "cup"` for give). Staged with distance, facing, eye contact, complementary poses, timed hand-off, and hand **contact points** (palms meet / rest on a shoulder / against a chest / around a back) solved per arm so hands touch the partner's surface and never sink into the body. Also inferred from the line ("hugged", "gave", "pushed", "laughed at", "didn't look down"...) |
+| acting | actors look at whoever speaks / their partner automatically; `lookAt: "id"` to force it; `exprTimeline: [{"t": 12.3, "e": "crying"}]`; anims `nod listen hug give receive high_five push whisper comfort`; held props `cup umbrella` |
+| `life` | background-people density 0..1 (default 1; lonely lines like "alone" drop it to 0) |
 | `moments` | `[{"on": "Mrs.", "env": "...", "actors": [...], "cameras": [...], "fx": [...]}]` — a new shot set starting at that word |
 | `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`; dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
 | `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat boom riser fire ice zap punch thud poof`, or `{"name":"boom","on":"zero"}` (actions add their own) |
+
+### Custom sets — the scene kit (`"sets"`, rendered by `remotion-app/src/three/CustomSet.tsx`)
+
+```json
+"sets": {"lighthouse_cliff": {
+  "base": "cliff",                       // optional: extend a built-in set instead of starting empty
+  "ground": {"type": "grass"},           // grass sand stone wood snow asphalt tiles dirt water (or "color")
+  "stage": [0, 0], "bounds": {"x": [-9, 9], "z": [-5, 6]},   // where actors stand; they never leave the box
+  "floor": 0, "interior": false, "fog": {"color": "#F6C89A", "near": 40, "far": 160}, "sky": "default",
+  "elements": [
+    {"kind": "water", "at": [0, -70], "size": [400, 0, 110]},
+    {"kind": "group", "at": [-5, -14], "parts": [
+      {"kind": "cylinder", "at": [0, 0, 0], "radius": 2.2, "height": 13, "color": "#F4F1EA"},
+      {"kind": "cylinder", "at": [0, 4, 0], "radius": 2.25, "height": 1.6, "color": "#D7443E"},
+      {"kind": "cone", "at": [0, 15.4, 0], "radius": 2.0, "height": 2.2, "color": "#D7443E"},
+      {"kind": "glow", "at": [0, 13.8, 0], "radius": 5}]},
+    {"kind": "path", "at": [0, 8], "to": [-5, -11]}, {"kind": "fence", "at": [-14, -6], "to": [14, -6]},
+    {"kind": "bench", "at": [6, -3]}, {"kind": "grass", "at": [0, 0], "radius": 14}]}}
+```
+
+- Kinds — primitives: `box cylinder cone sphere` (`size` or `radius`/`height`, `color`, `lit`, `rot`) and
+  `group` (`parts`, positioned/rotated/scaled together — model anything: a lighthouse, a rocket, a throne).
+  Built pieces: `house house_row building wall road path fence tree tree_row forest bush rock mountain
+  water pond river pool bridge platform water_tower car stall tent campfire playground statue flag
+  bench lamp lamp_row sign balloons bunting string_lights glow light grass`.
+- `at` is `[x, z]` (ground) or `[x, y, z]`; lines (`wall road path fence river bridge *_row string_lights`) go `at`→`to`.
+- Solid elements (house, building, wall, rock, tree, pool, water, stall, car, water_tower…) become
+  obstacles: the planner keeps every character out of them and inside `bounds`. Mark one `"walkable": true`
+  when the action happens in/on it (the pool they splash into, a stage).
+- Check the result for free before Stage 3: `python "$S/set_preview.py" --workdir shorts-output/<slug>`
+  (wide + two-shot of every set → `set_preview/sheet.png`, ~20 s).
 
 Tips: tags (`tag`, `tagTo`, `crowd_tags`) render only with `"show_tags": true`; `npcN` for proofs and
 for "everyone fails one by one"; two characters per shot; bubbles on dialogue; first-person

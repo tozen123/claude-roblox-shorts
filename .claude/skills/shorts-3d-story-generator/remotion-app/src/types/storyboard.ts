@@ -12,6 +12,15 @@ export const ENVIRONMENTS = [
 	'park_tree',
 	'storm_sky',
 	'bedroom',
+	'classroom',
+	'beach',
+	'underwater',
+	'forest',
+	'cliff',
+	'museum',
+	'frozen_lake',
+	'rooftop',
+	'stage',
 ] as const;
 export const LIGHTINGS = ['day', 'golden', 'night', 'storm'] as const;
 export const CAMERA_PRESETS = [
@@ -67,6 +76,16 @@ export const ANIMS = [
 	'hit',
 	'pushup',
 	'block',
+	// interactions + acting
+	'hug',
+	'give',
+	'receive',
+	'high_five',
+	'push',
+	'whisper',
+	'comfort',
+	'nod',
+	'listen',
 ] as const;
 export const FX_TYPES = [
 	'orbs',
@@ -89,7 +108,8 @@ export const FX_TYPES = [
 	'explosion',
 ] as const;
 export const HAND_FX = ['fire', 'ice', 'zap', 'glow'] as const;
-export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder'] as const;
+export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder', 'stairs', 'door', 'bus', 'bike', 'ball',
+	'books', 'dog', 'cat', 'pumpkin', 'gift', 'trophy', 'boat', 'tree', 'bench', 'sign'] as const;
 
 export const characterSchema = z.object({
 	id: z.string(),
@@ -118,7 +138,16 @@ export const actorSchema = z.object({
 	anim: z.enum(ANIMS).default('idle'),
 	expression: z.enum(EXPRESSIONS).default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'none']).default('none'),
+	/** the prop is only held between these absolute times (hand-offs between characters) */
+	propFrom: z.number().optional(),
+	propUntil: z.number().optional(),
+	/** id of the character (or 'camera') this actor turns its head toward */
+	lookAt: z.string().optional(),
+	/** hand contact with another character: the arm(s) aim at a contact point on the partner and stop at its surface */
+	reach: z.object({to: z.string(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back']), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
+	/** expression changes at exact word times */
+	exprTimeline: z.array(z.object({t: z.number(), e: z.enum(EXPRESSIONS)})).optional(),
 	/** absolute time the current (one-shot) anim started; poses are timed from it */
 	animStart: z.number().optional(),
 	/** absolute-time motion (supersedes pos/to interpolation): ease 'inout' | 'in' (gravity) | 'out' | 'linear' */
@@ -194,7 +223,11 @@ export const shotSchema = z.object({
 	start: z.number(),
 	end: z.number(),
 	act: z.number().int().min(1).max(5),
-	env: z.enum(ENVIRONMENTS),
+	/** a built-in set (ENVIRONMENTS) or the name of a story-defined set in storyboard.sets */
+	env: z.string(),
+	/** walkable floor height + interior flag (resolved by the planner for custom sets) */
+	floor: z.number().optional(),
+	interior: z.boolean().optional(),
 	lighting: z.enum(LIGHTINGS),
 	sky: z.object({
 		body: z.enum(['sun', 'moon']),
@@ -206,6 +239,12 @@ export const shotSchema = z.object({
 	props: z.array(propSchema).default([]),
 	ui: z.array(uiSchema).default([]),
 	text: z.string().default(''),
+	/** how this shot begins (see three/transitions.ts) */
+	transition: z.enum(['cut', 'pan', 'whip', 'zoom', 'dip_black', 'dip_white']).default('cut'),
+	/** themed set dressing layered on any set */
+	decor: z.enum(['none', 'halloween', 'winter', 'party', 'spooky']).default('none'),
+	/** background-life density 0..1 (0 for lonely / intimate moments) */
+	life: z.number().default(1),
 });
 
 export const wordSchema = z.object({
@@ -257,6 +296,8 @@ export const storyboardSchema = z.object({
 	characters: z.array(characterSchema),
 	captions: z.array(captionSchema),
 	shots: z.array(shotSchema).min(1),
+	/** story-defined sets built with the scene kit (three/CustomSet.tsx) */
+	sets: z.record(z.string(), z.any()).default({}),
 });
 
 export type Vec3 = z.infer<typeof vec3>;

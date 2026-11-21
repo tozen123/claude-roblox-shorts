@@ -34,21 +34,62 @@ CAPTION_STYLE = {"topPct": 0.72, "fontSize": 92, "maxWidthPct": 0.86}   # captio
 CAPTION_SAFE = {"top": 0.10, "bottom": 0.80, "left": 0.05, "right": 0.95}
 CAPTION_CHAR_W = 0.72       # Arial Black average advance / font-size (conservative)
 
-ENVIRONMENTS = ["town_square", "suburban_street", "water_tower", "school_hallway", "park_tree", "storm_sky", "bedroom"]
+SET_KINDS = ("box cylinder cone sphere group house house_row tree_row lamp_row fence tree forest bush lamp bench "
+             "wall road path water pond river pool water_tower bridge platform building car stall balloons bunting "
+             "campfire tent rock mountain playground statue flag string_lights glow light grass sign").split()
+SET_GROUNDS = ("grass", "sand", "stone", "wood", "snow", "asphalt", "tiles", "dirt", "water")
+
+
+def validate_set(name: str, spec: dict, envs) -> list[str]:
+    """Problems with one custom set spec (story["sets"][name])."""
+    errs = []
+    if spec.get("base") and spec["base"] not in envs:
+        errs.append(f"set {name}: base {spec['base']!r} not a built-in environment")
+    g = (spec.get("ground") or {}).get("type")
+    if g and g not in SET_GROUNDS:
+        errs.append(f"set {name}: ground.type {g!r} not in {SET_GROUNDS}")
+    els = spec.get("elements") or []
+    if not els and not spec.get("base"):
+        errs.append(f"set {name}: needs \"elements\" (or a \"base\" environment to extend)")
+    def walk(es, where):
+        for i, e in enumerate(es):
+            k = e.get("kind")
+            if k not in SET_KINDS:
+                errs.append(f"set {name}{where} element {i}: kind {k!r} not in the scene kit")
+            if k != "group" and not isinstance(e.get("at", [0, 0]), list):
+                errs.append(f"set {name}{where} element {i}: \"at\" must be [x, z] or [x, y, z]")
+            if k == "group":
+                walk(e.get("parts") or [], f"{where}.{i}")
+    walk(els, "")
+    st = spec.get("stage")
+    if st is not None and not (isinstance(st, list) and len(st) == 2):
+        errs.append(f"set {name}: \"stage\" must be [x, z] (where the actors stand)")
+    for ax in ("x", "z"):
+        b = (spec.get("bounds") or {}).get(ax)
+        if b is not None and not (isinstance(b, list) and len(b) == 2 and b[0] < b[1]):
+            errs.append(f"set {name}: bounds.{ax} must be [min, max]")
+    return errs
+
+
+ENVIRONMENTS = ["town_square", "suburban_street", "water_tower", "school_hallway", "park_tree", "storm_sky", "bedroom",
+                "classroom", "beach", "underwater", "forest", "cliff", "museum", "frozen_lake", "rooftop", "stage"]
+DECOR = ["none", "halloween", "winter", "party", "spooky"]
 LIGHTINGS = ["day", "golden", "night", "storm"]
 CAMERAS = ["wide_establishing", "low_angle_hero", "over_the_shoulder", "tight_face", "vertigo_top_down", "side_tracking", "medium_two"]
 EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry"]
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
-         "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block"]
+         "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen"]
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
       "fire", "fireball", "ice", "zap", "beam", "portal", "explosion"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "none"]
+PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
+         "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",
        "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser"]
 HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald"]
-MOVES = ["enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
+MOVES = ["stairs_up", "enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
 
 ACT_DEFAULTS = {
     1: {"env": "town_square", "lighting": "day", "sky": "smiling"},

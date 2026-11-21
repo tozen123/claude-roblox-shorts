@@ -81,6 +81,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--voice-id")
     ap.add_argument("--no-cache", action="store_true", help="fresh ElevenLabs take (costs credits)")
+    ap.add_argument("--max-tempo", type=float, help="cap on the voice pace-fit stretch (default 1.18)")
     ap.add_argument("--bgm", type=Path)
     ap.add_argument("--loop-start", type=float)
     ap.add_argument("--loop-end", type=float)
@@ -103,6 +104,7 @@ def main() -> int:
         if stage == "voice":
             x += ["--voice-id", a.voice_id] if a.voice_id else []
             x += ["--no-cache"] if a.no_cache else []
+            x += ["--max-tempo", str(a.max_tempo)] if a.max_tempo else []
         elif stage == "assets":
             x += ["--bgm", str(a.bgm)] if a.bgm else []
             x += ["--loop-start", str(a.loop_start)] if a.loop_start is not None else []
