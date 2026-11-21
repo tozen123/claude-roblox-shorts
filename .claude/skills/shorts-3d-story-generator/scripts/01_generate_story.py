@@ -175,6 +175,22 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         errors.append(f"set \"archetype\" to one of {list(SA.ARCHETYPES)} (run story_archetypes.py; pick the shape that fits the premise)")
         arch = "underdog_gift"
     A = SA.ARCHETYPES[arch]
+    ch = story.get("shape_choice") or {}
+    cons = ch.get("considered") or []
+    if len(cons) < 3:
+        errors.append("record the shape choice: \"shape_choice\" with >= 3 considered shapes (logline, twist, score) — "
+                      "see story_archetypes.py --pitch \"<premise>\"")
+    else:
+        bad = [c.get("shape") for c in cons if any(x not in SA.ARCHETYPES for x in str(c.get("shape")).split("+"))]
+        if bad:
+            errors.append(f"shape_choice.considered has unknown shapes {bad}")
+        if any(not c.get("logline") or not c.get("twist") for c in cons):
+            warns.append("every considered shape needs a logline and a twist (that is the thinking)")
+        if arch not in str(ch.get("chosen", "")).split("+") or not ch.get("why"):
+            errors.append("shape_choice needs \"chosen\" (the archetype, or a combo like \"underdog_gift+secret_helper\" that includes it) and a one-line \"why\"")
+        top = max(cons, key=lambda c: c.get("score", 0))
+        if top.get("shape") != ch.get("chosen") and top.get("score", 0) > max((c.get("score", 0) for c in cons if c.get("shape") == ch.get("chosen")), default=0):
+            warns.append(f"you scored {top.get('shape')} highest ({top.get('score')}) but chose {ch.get('chosen')} — say why or switch")
     first = beats[0]["text"].strip().lower()
     if arch == "pov_chaos":
         if not re.match(r"i (woke|traveled|travelled|became|was)\b", first):
@@ -272,6 +288,12 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
         L.append(f"Story shape   : {arch} — {A['title']} (like: {', '.join(A['refs'])})")
         L.append(f"Craft devices : {len(stats.get('devices', []))}/{len(SA.DEVICES)} — {', '.join(stats.get('devices', []))}")
         L.append(f"Number tags   : {'ON (world rule is a visible number)' if story.get('show_tags') else 'off'}")
+        ch = story.get("shape_choice") or {}
+        if ch.get("considered"):
+            L.append(f"Why this shape: {ch.get('why', '')}")
+            for c in sorted(ch["considered"], key=lambda c: -c.get("score", 0)):
+                mark = "*" if c.get("shape") == ch.get("chosen") else " "
+                L.append(f"   {mark} {c.get('shape')} ({c.get('score', '?')}/25): {c.get('logline', '')} — twist: {c.get('twist', '')}")
     L.append(f"Word count    : {stats.get('words')}   |  Pace: {stats.get('pace_wpm', C.TARGET_WPM)} WPM "
              f"({'learned from ' + str(stats.get('pace_runs')) + ' run(s)' if stats.get('pace_runs') else 'prior'} for this voice)")
     m, s = divmod(int(round(stats.get("est_seconds", 0))), 60)
@@ -350,13 +372,12 @@ def main() -> int:
         story = C.load_json(sp)
     elif a.prompt and not a.template:
         import story_archetypes as SA
-        cands = SA.suggest(a.prompt)
-        sug = cands[0]
-        print(f"[story] workdir: {wd}\n[story] candidate shapes: {', '.join(cands)} (judge for yourself; pick the one with the best twist)\n")
-        print(SA.catalogue())
+        print(f"[story] workdir: {wd}\n")
+        print(SA.pitch_sheet(a.prompt))
         print()
-        print(SA.detail(sug))
-        print(f"\n[story] Write {wd / 'story_draft.json'} (with \"archetype\"), then run --from-draft.")
+        print(SA.catalogue())
+        print(f"\n[story] Next: pitch >= 3 shapes, choose, then `story_archetypes.py --id <chosen>` for its act spine.")
+        print(f"[story] Write {wd / 'story_draft.json'} with \"archetype\" and \"shape_choice\", then run --from-draft.")
         return 0
     elif a.prompt:
         story = template_story(a.prompt, a.target_seconds, a.seed)

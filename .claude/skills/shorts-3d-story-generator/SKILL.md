@@ -27,12 +27,18 @@ tell the user it is preview-quality only.
 
 1. Read what previous generations taught (short; calibrated word budget for the current voice):
    `python "$S/learnings.py"`
-2. Pick the story shape (17: seven from the 15 references + ten proven short-form engines): `python "$S/01_generate_story.py" --prompt "<premise>"`
-   creates the workdir, suggests 3 candidate shapes and prints the catalogue (hooks, retention rules) + the first one's spine
-   (`python "$S/story_archetypes.py" --id <shape>` for another). Choose what fits the premise —
-   the one whose twist surprises most. Never default to tragedy; combining two shapes is fine.
+2. **Think about the shape before writing.** `python "$S/01_generate_story.py" --prompt "<premise>"`
+   creates the workdir and prints the pitch sheet (all 17 shapes ranked by the premise's cues, the
+   rubric) and the catalogue. Then reason it out:
+   - Pitch at least 3 shapes for THIS premise (top candidates + any that could surprise more,
+     including a combination like `underdog_gift+secret_helper`): one-line logline + its twist.
+   - Score each 1–5 on fit, twist, payoff, hook, visual (/25). Prefer the surprising-yet-inevitable
+     ending over the obvious one; the cue ranking is a starting point, not a verdict.
+   - Choose, then load that shape's act spine: `python "$S/story_archetypes.py" --id <shape>`.
+   - Record it in the draft as `"shape_choice": {"considered": [{"shape", "logline", "twist",
+     "score"}...], "chosen": "<shape or a+b>", "why": "<one sentence>"}` (validated; shown on the card).
 3. **You are the author.** Write `shorts-output/<slug>/story_draft.json` with `"archetype": "<shape>"`,
-   sized to the learned word budget and the shape's runtime range:
+   sized to the learned word budget and the chosen shape's runtime range:
    - Follow the shape's five acts and ending formula.
    - Voice of the references: first person by default ("Me? I…"), sentences 3–9 words, concrete
      nouns, a funny Act 1 even in sad stories, original lines only (never copy reference scripts).
@@ -49,7 +55,7 @@ tell the user it is preview-quality only.
 
 ## STAGE 2 — APPROVAL GATE (mandatory pause)
 
-Show the story shape, the hook, the full narration, the act-by-act breakdown, word count, estimated
+Show the story shape and why it was chosen (the considered pitches), the hook, the full narration, the act-by-act breakdown, word count, estimated
 runtime and the characters. Then ask exactly:
 
 > **Do you approve this story to proceed to voice generation, storyboard planning, and 3D video rendering, or would you like any changes?**
@@ -88,7 +94,9 @@ fix it, then keep the lesson: `python "$S/learnings.py" --add "<one-line lesson>
 
 ```json
 {
-  "title": "The Last Kind Word", "archetype": "underdog_gift", "prompt": "<premise>", "rule": "<one-line rule>", "target_seconds": 112,
+  "title": "The Last Kind Word", "archetype": "underdog_gift", "prompt": "<premise>",
+  "shape_choice": {"considered": [{"shape": "underdog_gift", "logline": "...", "twist": "...", "score": 21}, "...2 more"],
+                   "chosen": "underdog_gift", "why": "..."}, "rule": "<one-line rule>", "target_seconds": 112,
   "characters": [{"id": "mia", "name": "Mia", "role": "the one who takes", "skin": "#F2D3B1",
                   "shirt": "#F25C9A", "pants": "#3A3F58", "hair": "#8C3B1E", "hairStyle": "long"}],
   "beats": [{"act": 1, "text": "In this town, every kid is born with ...",

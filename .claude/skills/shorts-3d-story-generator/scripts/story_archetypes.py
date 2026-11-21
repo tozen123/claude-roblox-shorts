@@ -381,16 +381,57 @@ SHAPE_HINTS = [
 ]
 
 
-def suggest(prompt: str, n: int = 3) -> list[str]:
-    """Up to n shapes whose cues appear in the premise (most specific first); never empty."""
+_STOPW = set("a an the and or of to in on at for with your you their them they is are be it its one any who what that this "
+              "where when from into over under kid kids someone people world town everyone only knows every".split())
+
+
+def rank(prompt: str) -> list[tuple[str, float, list[str]]]:
+    """All shapes ranked for a premise: keyword cues (strong) + overlap with the shape's 'fits' text (weak).
+    This only orders the candidates; the writer still pitches several and chooses with the rubric."""
     low = prompt.lower()
-    hits = [k for k, rx in SHAPE_HINTS if re.search(rx, low)]
-    for k in ("underdog_gift", "hidden_truth", "loophole"):
-        if len(hits) >= n:
-            break
-        if k not in hits:
-            hits.append(k)
-    return hits[:n]
+    words = set(re.findall(r"[a-z']+", low)) - _STOPW
+    hints = dict(SHAPE_HINTS)
+    out = []
+    for k, a in ARCHETYPES.items():
+        cues = sorted({m.group(0).strip() for m in re.finditer(hints.get(k, r"$^"), low)})
+        fit = sorted(words & (set(re.findall(r"[a-z']+", (a["fits"] + " " + a["title"]).lower())) - _STOPW))
+        out.append((k, 2.0 * len(cues) + 0.5 * len(fit), cues + [f"~{w}" for w in fit]))
+    order = list(ARCHETYPES)
+    out.sort(key=lambda x: (-x[1], order.index(x[0])))
+    return out
+
+
+def suggest(prompt: str, n: int = 3) -> list[str]:
+    return [k for k, _, _ in rank(prompt)[:n]]
+
+
+RUBRIC = [
+    ("fit", "the premise's own mechanic drives every act (no bolted-on rule)"),
+    ("twist", "the ending is surprising yet inevitable: the viewer could have guessed from a planted clue"),
+    ("payoff", "the emotional payoff is strong (laugh, gasp or lump in the throat) and lands in the last 10 s"),
+    ("hook", "the first sentence creates a question a scroller must answer"),
+    ("visual", "the key beats can be SHOWN with the available sets, anims, FX and UI (not only told)"),
+]
+
+
+def pitch_sheet(prompt: str, n: int = 5) -> str:
+    """What the writer must think through before choosing (printed by 01_generate_story.py --prompt)."""
+    r = rank(prompt)
+    L = [f"SHAPE CHOICE for: {prompt}",
+         "Think before writing. For at least 3 shapes (the top candidates below, plus any other that could surprise more):",
+         "  1. write a one-line logline in that shape for THIS premise,",
+         "  2. name its twist/ending in one line,",
+         "  3. score it 1-5 on each rubric line, total out of 25,",
+         "then choose the best (or a combination of two) and record it as \"shape_choice\" in story_draft.json:",
+         '  {"considered": [{"shape": "...", "logline": "...", "twist": "...", "score": 21}, ...], "chosen": "<shape>", "why": "<one sentence>"}',
+         "Rubric: " + "; ".join(f"{k} = {v}" for k, v in RUBRIC),
+         "",
+         "Ranked by premise cues (a starting point, not a verdict):"]
+    for k, sc, cues in r[:n]:
+        a = ARCHETYPES[k]
+        L.append(f"- {k} ({sc:.1f}; cues: {', '.join(cues) or 'none'}): {a['title']}. Hook: \"{a.get('hook', '')}\" Ending: {a['ending']}.")
+    L.append("Other shapes: " + ", ".join(k for k, _, _ in r[n:]))
+    return "\n".join(L)
 
 
 def catalogue() -> str:
@@ -475,8 +516,9 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--id", choices=list(ARCHETYPES))
+    ap.add_argument("--pitch", help="premise: print the ranked candidates + the shape-choice task and rubric")
     a = ap.parse_args()
-    print(detail(a.id) if a.id else catalogue())
+    print(detail(a.id) if a.id else pitch_sheet(a.pitch) if a.pitch else catalogue())
     return 0
 
 
