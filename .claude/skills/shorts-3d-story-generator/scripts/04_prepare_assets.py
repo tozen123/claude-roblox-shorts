@@ -179,16 +179,6 @@ def sfx_whoosh() -> np.ndarray:
     return y * np.sin(np.pi * t) ** 1.6
 
 
-def sfx_magic_chime() -> np.ndarray:
-    n = int(1.6 * SR)
-    y = np.zeros(n)
-    for i, note in enumerate([84, 88, 91, 96, 100]):
-        s = int(i * 0.07 * SR)
-        t = np.arange(n - s) / SR
-        f = midi(note)
-        y[s:] += (np.sin(2 * np.pi * f * t) + 0.4 * np.sin(2 * np.pi * f * 2.76 * t)) * np.exp(-t * 4.2) * 0.6
-    return reverb(y, 1.2, 0.35, 21)
-
 
 def sfx_pop() -> np.ndarray:
     n = int(0.12 * SR)
@@ -259,15 +249,6 @@ def sfx_crowd_cheer() -> np.ndarray:
     return reverb(y * env, 1.0, 0.25, 53)
 
 
-def sfx_sad_sting() -> np.ndarray:
-    n = int(2.6 * SR)
-    y = np.zeros(n)
-    for note, at in [(69, 0.0), (65, 0.0), (60, 0.0), (57, 0.05)]:
-        s = int(at * SR)
-        p = piano_note(midi(note), 2.4, 0.7)
-        y[s : s + len(p)] += p[: n - s]
-    return reverb(y, 2.0, 0.4, 61)
-
 
 def sfx_impact() -> np.ndarray:
     n = int(0.9 * SR)
@@ -287,6 +268,137 @@ def sfx_heartbeat() -> np.ndarray:
     return y
 
 
+# ---- Shorts-style hits and action foley (no melodic / piano content) ----
+
+def _env(n: int, a: float, d: float) -> np.ndarray:
+    t = np.arange(n) / SR
+    return np.minimum(1, t / max(1e-4, a)) * np.exp(-t / max(1e-4, d))
+
+
+def _sweep(f0: float, f1: float, n: int, curve: float = 3.0) -> np.ndarray:
+    k = np.linspace(0, 1, n)
+    f = f1 + (f0 - f1) * np.exp(-k * curve)
+    return np.sin(2 * np.pi * np.cumsum(f) / SR)
+
+
+def sfx_boom() -> np.ndarray:
+    """Cinematic sub hit: pitch-dropping sub, a bright transient and a short room tail."""
+    n = int(2.2 * SR)
+    sub = _sweep(62, 30, n, 4.0) * _env(n, 0.004, 0.75)
+    body = _lowpass(_noise(n, 81), 900) * _env(n, 0.002, 0.12) * 1.4
+    snap = _bandpass(_noise(n, 82), 1500, 7000) * _env(n, 0.001, 0.025) * 0.6
+    y = np.tanh((sub * 1.3 + body + snap) * 1.6)
+    return reverb(y, 1.4, 0.22, 83)
+
+
+def sfx_sad_sting() -> np.ndarray:
+    """Emotional 'dun': soft low hit with an airy downward whoosh and a long dark tail (no notes)."""
+    n = int(2.8 * SR)
+    t = np.arange(n) / SR
+    sub = _sweep(48, 28, n, 2.5) * _env(n, 0.01, 1.1)
+    air = _bandpass(_noise(n, 91), 400, 2600) * np.exp(-t * 2.2) * 0.35
+    air *= 1 - np.minimum(1, t / 1.6)
+    y = np.tanh((sub * 1.2 + air) * 1.3)
+    return reverb(_lowpass(y, 2500), 2.6, 0.38, 92)
+
+
+def sfx_magic_chime() -> np.ndarray:
+    """Sparkle shimmer: rising airy sweep with inharmonic metallic glints (not a melody)."""
+    n = int(1.3 * SR)
+    t = np.arange(n) / SR
+    sweep = _noise(n, 21)
+    lo = _bandpass(sweep, 2500, 6000) * np.sin(np.pi * np.minimum(1, t / 0.9)) ** 2
+    hi = _bandpass(sweep, 6000, 12000) * np.sin(np.pi * np.minimum(1, t / 1.1)) ** 2 * 0.6
+    y = lo + hi
+    r = np.random.default_rng(22)
+    for _ in range(14):
+        at = r.uniform(0.02, 0.8)
+        f = r.uniform(3500, 9000)
+        s0 = int(at * SR)
+        m = n - s0
+        tt = np.arange(m) / SR
+        y[s0:] += np.sin(2 * np.pi * f * tt + 2.4 * np.sin(2 * np.pi * f * 1.41 * tt)) * np.exp(-tt * 18) * 0.35
+    return reverb(y * np.exp(-np.maximum(0, t - 0.8) * 4), 1.0, 0.3, 23)
+
+
+def sfx_riser() -> np.ndarray:
+    """Tension riser into a hit: filtered noise + a tone, both sweeping up for 1.2 s."""
+    n = int(1.25 * SR)
+    t = np.arange(n) / SR
+    k = t / t[-1]
+    x = _noise(n, 31)
+    bands = [_bandpass(x, 200 + 4000 * (i / 6), 600 + 6000 * (i / 6)) for i in range(7)]
+    y = sum(b * np.clip(1 - abs(k * 6 - i), 0, 1) for i, b in enumerate(bands))
+    y = y + _sweep(180, 900, n, -1.5) * 0.25
+    return y * (0.15 + 0.85 * k ** 2) * (1 - np.clip((t - 1.18) / 0.07, 0, 1))
+
+
+def sfx_fire() -> np.ndarray:
+    """Fire whoosh + crackle."""
+    n = int(1.3 * SR)
+    t = np.arange(n) / SR
+    w = _bandpass(_noise(n, 41), 250, 2500) * np.sin(np.pi * np.minimum(1, t / 1.0)) ** 1.5
+    crack = np.zeros(n)
+    r = np.random.default_rng(42)
+    for _ in range(40):
+        s0 = int(r.uniform(0, 1.15) * SR)
+        m = min(n - s0, int(0.006 * SR))
+        crack[s0:s0 + m] += r.uniform(-1, 1) * np.exp(-np.arange(m) / (0.0015 * SR))
+    crack = _bandpass(crack, 1500, 8000) * 3
+    return w + crack * np.exp(-t * 1.2)
+
+
+def sfx_ice() -> np.ndarray:
+    """Ice forming: sharp cracks, glassy inharmonic ring, frosty hiss."""
+    n = int(1.2 * SR)
+    t = np.arange(n) / SR
+    y = _bandpass(_noise(n, 51), 5000, 12000) * np.exp(-t * 5) * 0.3
+    for at in (0.0, 0.07, 0.16, 0.3):
+        s0 = int(at * SR)
+        m = n - s0
+        tt = np.arange(m) / SR
+        y[s0:] += _bandpass(_noise(m, 52 + int(at * 100)), 2000, 9000) * np.exp(-tt * 70) * 1.2
+    for f in (2093, 3389, 5237, 6911):
+        y += np.sin(2 * np.pi * f * t) * np.exp(-t * 6) * 0.12
+    return reverb(y, 0.9, 0.3, 53)
+
+
+def sfx_zap() -> np.ndarray:
+    """Electric zap: gated buzzy saw + crackling noise."""
+    n = int(0.7 * SR)
+    t = np.arange(n) / SR
+    saw = 2 * ((t * 92) % 1) - 1
+    r = np.random.default_rng(61)
+    gate = _lowpass((r.random(n) > 0.55).astype(float), 300)
+    y = _lowpass(saw, 4000) * gate * 0.7 + _bandpass(_noise(n, 62), 3000, 11000) * gate * 0.6
+    return y * np.minimum(1, t / 0.01) * np.exp(-np.maximum(0, t - 0.45) * 12)
+
+
+def sfx_punch() -> np.ndarray:
+    n = int(0.35 * SR)
+    t = np.arange(n) / SR
+    thump = _sweep(140, 48, n, 9) * np.exp(-t * 16)
+    snap = _bandpass(_noise(n, 71), 900, 4500) * np.exp(-t * 90) * 0.9
+    return np.tanh((thump + snap) * 2.0)
+
+
+def sfx_thud() -> np.ndarray:
+    n = int(0.5 * SR)
+    t = np.arange(n) / SR
+    body = _sweep(85, 38, n, 7) * np.exp(-t * 11)
+    dirt = _lowpass(_noise(n, 72), 1200) * np.exp(-t * 28) * 0.8
+    return np.tanh((body + dirt) * 1.8)
+
+
+def sfx_poof() -> np.ndarray:
+    """Comic poof / 'choo' burst."""
+    n = int(0.45 * SR)
+    t = np.arange(n) / SR
+    x = _noise(n, 73)
+    y = _bandpass(x, 600, 5000) * np.exp(-t * 9) * np.minimum(1, t / 0.008)
+    return y + _lowpass(x, 500) * np.exp(-t * 14) * 0.6
+
+
 ASSETS = {
     "bgm_warm.wav": (bgm_warm, 0.8),
     "bgm_tension.wav": (bgm_tension, 0.8),
@@ -302,6 +414,14 @@ ASSETS = {
     "sad_sting.wav": (sfx_sad_sting, 0.8),
     "impact.wav": (sfx_impact, 0.89),
     "heartbeat.wav": (sfx_heartbeat, 0.85),
+    "boom.wav": (sfx_boom, 0.89),
+    "riser.wav": (sfx_riser, 0.8),
+    "fire.wav": (sfx_fire, 0.8),
+    "ice.wav": (sfx_ice, 0.8),
+    "zap.wav": (sfx_zap, 0.75),
+    "punch.wav": (sfx_punch, 0.85),
+    "thud.wav": (sfx_thud, 0.85),
+    "poof.wav": (sfx_poof, 0.75),
 }
 
 

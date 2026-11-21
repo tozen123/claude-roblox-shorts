@@ -94,7 +94,7 @@ fix it, then keep the lesson: `python "$S/learnings.py" --add "<one-line lesson>
 
 ```json
 {
-  "title": "The Last Kind Word", "archetype": "underdog_gift", "prompt": "<premise>",
+  "title": "The Last Kind Word", "archetype": "underdog_gift", "narrator": "mia", "prompt": "<premise>",
   "shape_choice": {"considered": [{"shape": "underdog_gift", "logline": "...", "twist": "...", "score": 21}, "...2 more"],
                    "chosen": "underdog_gift", "why": "..."}, "rule": "<one-line rule>", "target_seconds": 112,
   "characters": [{"id": "mia", "name": "Mia", "role": "the one who takes", "skin": "#F2D3B1",
@@ -108,7 +108,24 @@ fix it, then keep the lesson: `python "$S/learnings.py" --add "<one-line lesson>
 ```
 
 Each beat = 1–3 short sentences, in order. `visual` keys are optional; `env`, `lighting`, `sky`
-inherit within an act.
+carry over from the previous beat until changed (actors carry over within an act).
+
+**Every sentence is staged** (`scripts/scene_director.py`, runs inside Stage 4): each beat is split
+into one moment per sentence, and the sentence's own words drive the shot. The subject comes from
+the first clause (a name, "I" = `narrator`, he/she). Actions are timed to the exact verb, and
+negations ("I can't fly") are skipped:
+- **Verbs:** sneeze, throw a fireball, fire fists, freeze, zap, drain, lift, punch/train, kick,
+  dodge/step aside, roll, trip, fall, fall out of the sky, grab, run toward/away, fly, climb, hug,
+  laugh, cheer, wave, sit, push-ups, shatter/explode, "sent them away".
+- **Villain arrivals** ("came", "attacked") drop the leader from the sky with a landing shockwave,
+  and the others step out of a portal.
+- **Nouns become props:** car (lifted overhead), crib, curtains, jar, backpack, table, cake, boulder.
+  Only the one nearest "catch fire" burns.
+- **Matching SFX and an action framing** come with every action.
+
+Write the line literally ("Babies sneeze, and the curtains catch fire") and give each sentence the
+right cast. Override with `moments` when a sentence needs its own set or cast. `"auto": false` on a
+beat or moment turns inference off.
 
 | key | values |
 |---|---|
@@ -117,9 +134,13 @@ inherit within an act.
 | `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking` |
 | `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`happy excited neutral sad shocked crying angry`), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
 | `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
-| `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"` |
+| action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
+| more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack`), `move` (+ `drop_in portal_in sky_drop flee`) |
+| `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder`; `at: [x, z]` to place exactly |
+| `moments` | `[{"on": "Mrs.", "env": "...", "actors": [...], "cameras": [...], "fx": [...]}]` — a new shot set starting at that word |
+| `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`; dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
-| `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat`, or `{"name":"sad_sting","on":"zero"}` |
+| `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat boom riser fire ice zap punch thud poof`, or `{"name":"boom","on":"zero"}` (actions add their own) |
 
 Tips: tags (`tag`, `tagTo`, `crowd_tags`) render only with `"show_tags": true`; `npcN` for proofs and
 for "everyone fails one by one"; two characters per shot; bubbles on dialogue; first-person

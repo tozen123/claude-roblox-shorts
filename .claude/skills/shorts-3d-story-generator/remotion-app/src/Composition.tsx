@@ -6,7 +6,9 @@ import {AudioTrack} from './audio/AudioTrack';
 import {Ambience} from './three/Ambience';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
 import {CameraRig, cameraState, projectToScreen} from './three/CameraRig';
-import {PALETTES, easeInOut, lerp} from './three/common';
+import {PALETTES} from './three/common';
+import {actorPos} from './three/motion';
+import {SceneProps} from './three/SceneProps';
 import {Effects, lightningFlash} from './three/Effects';
 import {ENV_FLOOR, ENV_INTERIOR, Environment} from './three/Environments';
 import {ReactiveSky} from './three/ReactiveSky';
@@ -86,12 +88,13 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const camSpec = useMemo(() => {
 		const id = shot.camera.track;
 		const a = id ? shot.actors.find((x) => x.id === id) : undefined;
-		if (!a || !a.to) return shot.camera;
-		const e = easeInOut(p);
-		const cur = [lerp(a.pos[0], a.to[0], e), lerp(a.pos[1], a.to[1], e), lerp(a.pos[2], a.to[2], e)];
-		const midY = (a.pos[1] + a.to[1]) / 2;
+		if (!a || (!a.to && !a.path)) return shot.camera;
+		const cur = actorPos(a, t, p);
+		const st = a.path ? a.path.from : a.pos;
+		const en = a.path ? a.path.to : a.to!;
+		const midY = (st[1] + en[1]) / 2;
 		return {...shot.camera, focus: [cur[0], shot.camera.focus[1] - midY + cur[1], cur[2]] as Vec3};
-	}, [shot, p]);
+	}, [shot, p, t]);
 	const cues = useCues(sb);
 	const baseCam = cameraState(camSpec, localT, dur, t, floorY);
 	// impact / thunder shake + heartbeat FOV pulse (deterministic, from the SFX timeline)
@@ -115,8 +118,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const bubbleAnchor = (actorId: string): Vec3 | null => {
 		const a = shot.actors.find((x) => x.id === actorId);
 		if (!a) return null;
-		const e = easeInOut(p);
-		const pos = a.to ? [lerp(a.pos[0], a.to[0], e), lerp(a.pos[1], a.to[1], e), lerp(a.pos[2], a.to[2], e)] : a.pos;
+		const pos = actorPos(a, t, p);
 		const sc = (a.scale ?? 1) * (charMap.get(a.id)?.scale ?? 1);
 		const lift = a.anim === 'sit' ? -0.75 : a.anim === 'float' ? 0.9 : 0;
 		const top = (a.extra ? showExtraTags : showTags) && a.tag ? TAG_Y + (TAG_H * (a.tag.size ?? 1)) / 2 + 0.12 : 2.95;
@@ -161,12 +163,16 @@ export const Short: React.FC<Storyboard> = (sb) => {
 								p={p}
 								index={i}
 								showTag={a.extra ? showExtraTags : showTags}
+								shotStart={shot.start}
 							/>
 						) : null;
 					})}
 				</group>
+				<group position={[0, floorY, 0]}>
+					<SceneProps props={shot.props} t={t} />
+				</group>
 				<Ambience env={shot.env} lighting={shot.lighting} t={t} focus={shot.camera.focus} floorY={floorY} />
-					<Effects fx={shot.fx} t={t} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} />
+					<Effects fx={shot.fx} t={t} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} actors={shot.actors} p={p} />
 			</ThreeCanvas>
 
 			{/* grade: vignette + storm tint + lightning flash */}

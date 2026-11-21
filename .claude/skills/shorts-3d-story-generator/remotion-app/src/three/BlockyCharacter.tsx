@@ -2,6 +2,9 @@ import React, {useMemo} from 'react';
 import * as THREE from 'three';
 import type {Actor, Anim, Character, Expression} from '../types/storyboard';
 import {Box, easeInOut, lerp} from './common';
+import {HandFx} from './Elemental';
+import {actorPos, appearScale} from './motion';
+import {Car} from './Scenery';
 
 /* ------------------------------------------------------------------ */
 /* Canvas2D face textures (cached per expression + blink state)        */
@@ -212,8 +215,15 @@ export const tagTexture = (text: string, color: string) => {
 
 type Pose = {
 	y: number;
+	/** local offsets (actor space): step aside / forward during an action */
+	x: number;
+	z: number;
 	rotX: number;
 	rotZ: number;
+	yaw: number;
+	/** height of the rotation pivot (0 = feet; ~0.75 = tucked centre for rolls) */
+	pivotY: number;
+	squash: number;
 	headX: number;
 	headY: number;
 	headZ: number;
@@ -224,10 +234,24 @@ type Pose = {
 	breathe: number;
 };
 
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+/** smoothstep of x between a and b */
+const ss = (a: number, b: number, x: number) => {
+	const k = clamp01((x - a) / Math.max(1e-6, b - a));
+	return k * k * (3 - 2 * k);
+};
+/** 0 -> 1 -> 0 bump over [a, b] */
+const bump = (a: number, b: number, x: number) => (x <= a || x >= b ? 0 : Math.sin(((x - a) / (b - a)) * Math.PI));
+
 const basePose = (t: number, ph: number): Pose => ({
 	y: 0,
+	x: 0,
+	z: 0,
 	rotX: 0,
 	rotZ: 0,
+	yaw: 0,
+	pivotY: 0,
+	squash: 1,
 	headX: 0,
 	headY: Math.sin(t * 0.7 + ph) * 0.05,
 	headZ: Math.sin(t * 0.9 + ph) * 0.02,
@@ -238,7 +262,15 @@ const basePose = (t: number, ph: number): Pose => ({
 	breathe: 1 + Math.sin(t * 2.1 + ph) * 0.018,
 });
 
-export const poseFor = (anim: Anim, t: number, ph: number): Pose => {
+/** LIE_Y lifts a body lying on its back/front so it rests on the floor instead of sinking into it. */
+const LIE_Y = 0.27;
+
+/**
+ * Pose library — pure functions of (t = global time, at = seconds since the action started).
+ * Loops (walk, run, punch...) use t; one-shot actions (fall, trip, roll, sneeze, throw, land...) use
+ * `at` so they play from the moment the script says they happen, then hold a natural end pose.
+ */
+export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 	const p = basePose(t, ph);
 	const s = Math.sin;
 	switch (anim) {
@@ -272,6 +304,19 @@ export const poseFor = (anim: Anim, t: number, ph: number): Pose => {
 			p.legL = 0.18 + s(t * 1.7 + ph) * 0.08;
 			p.legR = 0.3 - s(t * 1.7 + ph) * 0.08;
 			break;
+		case 'fly': {
+			// superhero flight: body horizontal, one fist forward, cape-like legs
+			const k = ss(0, 0.35, at);
+			p.y = (1.4 + s(t * 2.2 + ph) * 0.15) * k;
+			p.pivotY = 1.3;
+			p.rotX = 1.25 * k;
+			p.headX = -0.95 * k;
+			p.armR = [-2.95 * k, 0.05];
+			p.armL = [0.25 * k, -0.12];
+			p.legL = 0.12 + s(t * 6 + ph) * 0.06;
+			p.legR = 0.05 - s(t * 6 + ph) * 0.06;
+			break;
+		}
 		case 'wave':
 			p.armR = [0, 2.55 + s(t * 10) * 0.32];
 			p.headZ = -0.08;
@@ -337,14 +382,197 @@ export const poseFor = (anim: Anim, t: number, ph: number): Pose => {
 			p.headX = -0.3;
 			break;
 		}
-		case 'fall':
-			p.rotX = -0.5 + s(t * 2.2 + ph) * 0.25;
-			p.rotZ = s(t * 3.1 + ph) * 0.3;
-			p.armL = [-2.4 + s(t * 14 + ph) * 0.5, -0.6];
-			p.armR = [-2.4 - s(t * 14 + ph) * 0.5, 0.6];
-			p.legL = s(t * 12 + ph) * 0.6;
-			p.legR = -s(t * 12 + ph) * 0.6;
+		case 'fall': {
+			// knocked off the feet: topples backwards in 0.45 s, bounces once, lies there
+			const k = ss(0, 0.45, at);
+			const settle = at > 0.45 ? Math.exp(-(at - 0.45) * 7) * s((at - 0.45) * 22) * 0.12 : 0;
+			p.rotX = -1.5 * k + settle;
+			p.y = LIE_Y * k;
+			p.armL = [-2.4 * bump(0, 0.6, at) - 0.2 * k, -0.9 * k];
+			p.armR = [-2.4 * bump(0, 0.6, at) - 0.2 * k, 0.9 * k];
+			p.legL = -0.5 * bump(0, 0.55, at);
+			p.legR = -0.25 * bump(0, 0.55, at);
+			p.headX = -0.35 * bump(0, 0.5, at) + 0.15 * k;
+			p.breathe = 1;
 			break;
+		}
+		case 'trip': {
+			// stumble forward, arms out to catch, land face-down
+			const k = ss(0.15, 0.55, at);
+			p.rotX = 0.35 * bump(0, 0.3, at) + 1.5 * k;
+			p.y = LIE_Y * k;
+			p.armL = [-2.7 * ss(0.05, 0.4, at), -0.25];
+			p.armR = [-2.7 * ss(0.05, 0.4, at), 0.25];
+			p.legL = 0.6 * bump(0, 0.35, at);
+			p.legR = -0.4 * bump(0, 0.35, at);
+			p.headX = -0.7 * k;
+			break;
+		}
+		case 'roll': {
+			// tucked forward roll around the body centre, ends crouched and ready
+			const k = ss(0, 0.7, at);
+			p.pivotY = 0.75;
+			p.rotX = Math.PI * 2 * k;
+			p.squash = 1 - 0.28 * bump(0, 0.7, at);
+			p.z = 1.3 * k;
+			p.y = -0.18 * bump(0, 0.7, at) - 0.08 * ss(0.7, 0.9, at);
+			p.legL = -1.3 * bump(0, 0.7, at);
+			p.legR = -1.3 * bump(0, 0.7, at);
+			p.armL = [-1.1 * bump(0, 0.7, at) - 0.9 * ss(0.7, 1.0, at), -0.2];
+			p.armR = [-1.1 * bump(0, 0.7, at) - 0.9 * ss(0.7, 1.0, at), 0.2];
+			break;
+		}
+		case 'dodge': {
+			// repeated side-steps with a deep lean, guard up
+			const cyc = 1.0;
+			const n = Math.floor(Math.max(0, at) / cyc);
+			const f = (Math.max(0, at) % cyc) / cyc;
+			const side = n % 2 === 0 ? 1 : -1;
+			const b = bump(0, 0.75, f);
+			p.x = side * 0.75 * b;
+			p.rotZ = -side * 0.5 * b;
+			p.y = -0.12 * b;
+			p.armL = [-1.3, -0.35];
+			p.armR = [-1.3, 0.35];
+			p.headZ = side * 0.2 * b;
+			p.legL = side * 0.2 * b;
+			p.legR = -side * 0.2 * b;
+			break;
+		}
+		case 'punch': {
+			// alternating jabs with hip turn
+			const cyc = 0.42;
+			const n = Math.floor(Math.max(0, at) / cyc);
+			const f = (Math.max(0, at) % cyc) / cyc;
+			const jab = bump(0, 0.7, f);
+			const right = n % 2 === 0;
+			const guard: [number, number] = [-1.2, 0.3];
+			p.armR = right ? [-1.57 * (0.75 + 0.25 * jab) - 0.1, 0.02] : [guard[0], guard[1]];
+			p.armL = right ? [guard[0], -guard[1]] : [-1.57 * (0.75 + 0.25 * jab) - 0.1, -0.02];
+			if (right) p.armR[0] = -0.9 - 0.75 * jab;
+			else p.armL[0] = -0.9 - 0.75 * jab;
+			p.yaw = (right ? -0.3 : 0.3) * jab;
+			p.z = 0.12 * jab;
+			p.rotX = 0.1;
+			p.legL = -0.25;
+			p.legR = 0.2;
+			break;
+		}
+		case 'kick': {
+			const cyc = 0.9;
+			const f = (Math.max(0, at) % cyc) / cyc;
+			const k = bump(0.05, 0.6, f);
+			p.legR = -1.55 * k;
+			p.rotX = -0.25 * k;
+			p.armL = [-0.6, -0.9 * k];
+			p.armR = [-0.6, 0.9 * k];
+			p.y = 0.05 * k;
+			break;
+		}
+		case 'grab': {
+			const k = ss(0, 0.22, at);
+			p.armL = [-1.45 * k, -0.12];
+			p.armR = [-1.45 * k, 0.12];
+			p.rotX = 0.15 * k;
+			p.z = 0.35 * k;
+			p.headX = -0.1 * k;
+			p.legL = -0.35 * k;
+			break;
+		}
+		case 'throw': {
+			// wind-up, release at 0.32 s, follow-through
+			const wind = ss(0, 0.28, at) * (1 - ss(0.28, 0.4, at));
+			const rel = ss(0.28, 0.42, at);
+			p.armR = [2.2 * wind - 1.75 * rel, 0.1];
+			p.armL = [-0.8 * rel, -0.25];
+			p.yaw = 0.45 * wind - 0.35 * rel;
+			p.rotX = -0.12 * wind + 0.22 * rel;
+			p.legL = -0.45 * rel;
+			p.legR = 0.3 * rel;
+			break;
+		}
+		case 'cast': {
+			// both hands thrust forward, trembling with power
+			const k = ss(0, 0.25, at);
+			const tr = s(t * 47) * 0.03;
+			p.armL = [-1.52 * k + tr, -0.15];
+			p.armR = [-1.52 * k - tr, 0.15];
+			p.rotX = -0.06 * k;
+			p.legL = -0.3 * k;
+			p.legR = 0.25 * k;
+			p.headX = -0.08 * k;
+			break;
+		}
+		case 'land': {
+			if (at < 0) {
+				// free fall before the impact
+				p.armL = [-2.8, -0.35];
+				p.armR = [-2.8, 0.35];
+				p.legL = 0.15;
+				p.legR = -0.1;
+				break;
+			}
+			const b = bump(0, 0.55, at);
+			p.y = -0.3 * b;
+			p.squash = 1 - 0.12 * b;
+			p.rotX = 0.35 * b;
+			p.armL = [-0.4 * b, -1.25 * b];
+			p.armR = [-0.4 * b, 1.25 * b];
+			p.legL = -0.7 * b;
+			p.legR = 0.5 * b;
+			p.headX = -0.25 * b;
+			break;
+		}
+		case 'hit': {
+			const k = Math.exp(-Math.max(0, at) * 3.5);
+			p.rotX = -0.5 * k * ss(0, 0.08, at);
+			p.z = -0.7 * ss(0, 0.35, at);
+			p.armL = [-1.0 * k, -0.9 * k];
+			p.armR = [-1.0 * k, 0.9 * k];
+			p.headX = -0.4 * k;
+			break;
+		}
+		case 'pushup': {
+			const u = 0.5 + 0.5 * s(t * 5 + ph);
+			p.rotX = 1.47;
+			p.y = 0.3 + 0.16 * u;
+			p.armL = [-1.62 + 0.25 * (1 - u), -0.15];
+			p.armR = [-1.62 + 0.25 * (1 - u), 0.15];
+			p.headX = -0.7;
+			p.breathe = 1;
+			break;
+		}
+		case 'block': {
+			const k = ss(0, 0.18, at);
+			p.armL = [-1.95 * k, -0.55 * k];
+			p.armR = [-1.95 * k, 0.55 * k];
+			p.rotX = -0.12 * k;
+			p.z = -0.15 * k;
+			p.legL = -0.3 * k;
+			break;
+		}
+		case 'sneeze': {
+			// "ah... ah..." (head tips back) then CHOO! (snap forward, little hop), then recover
+			const build = ss(0, 0.75, at) * (1 - ss(0.75, 0.82, at));
+			const snap = bump(0.75, 1.25, at);
+			p.headX = -0.45 * build + 0.5 * snap;
+			p.rotX = -0.14 * build + 0.28 * snap;
+			p.y = 0.12 * bump(0.75, 1.0, at);
+			p.armL = [-0.5 * build - 0.4 * snap, -0.3 - 0.4 * snap];
+			p.armR = [-0.5 * build - 0.4 * snap, 0.3 + 0.4 * snap];
+			break;
+		}
+		case 'lift': {
+			// holding something heavy overhead, wobbling
+			const tr = s(t * 31 + ph) * 0.025;
+			p.armL = [-2.95 + tr, -0.28];
+			p.armR = [-2.95 - tr, 0.28];
+			p.y = -0.04 + Math.abs(s(t * 2.2 + ph)) * 0.03;
+			p.headX = -0.25;
+			p.legL = -0.12;
+			p.legR = 0.12;
+			break;
+		}
 		case 'phone':
 			p.armR = [-1.25 + Math.sin(t * 1.3 + ph) * 0.03, 0.3];
 			p.armL = [-0.85, -0.22];
@@ -360,10 +588,6 @@ export const poseFor = (anim: Anim, t: number, ph: number): Pose => {
 	}
 	return p;
 };
-
-/* ------------------------------------------------------------------ */
-/* The rig                                                             */
-/* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
 /* Roblox R6 geometry (1 stud = 0.52 world units, height ~2.7)          */
@@ -497,27 +721,26 @@ export type CharacterProps = {
 	index: number;
 	/** hide floating tags in close framings (tight_face / over_the_shoulder) */
 	showTag?: boolean;
+	/** shot start (fallback action clock when the planner gave no animStart) */
+	shotStart?: number;
 };
 
 /** World-space height of the floating tag centre above the feet (shared with Composition for bubble anchoring). */
 export const TAG_Y = 3.42;
 export const TAG_H = 0.7;
 
-export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true}) => {
+export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0}) => {
 	const ph = index * 1.7 + character.id.length * 0.61;
-	const pose = poseFor(actor.anim, t, ph);
+	const start = actor.animStart ?? shotStart;
+	// frozen actors hold the pose they had when the ice hit
+	const tt = actor.frozen ? start + 0.4 : t;
+	const pose = poseFor(actor.anim, tt, ph, tt - start);
 	const flip = actor.flip ? -1 : 1;
 	const armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
 	const armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);
 
-	const e = easeInOut(p);
-	const pos: [number, number, number] = actor.to
-		? [
-				lerp(actor.pos[0], actor.to[0], e),
-				lerp(actor.pos[1], actor.to[1], e),
-				lerp(actor.pos[2], actor.to[2], e),
-			]
-		: actor.pos;
+	const pos = actorPos(actor, t, p);
+	const appear = appearScale(actor, t);
 
 	// deterministic blink: ~every 3.4s for 0.12s
 	const blinkPhase = (t + ph * 0.37) % 3.4;
@@ -533,14 +756,16 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 		return actor.tag.text ?? null;
 	}, [actor.tag, p]);
 
-	const scale = (actor.scale ?? 1) * character.scale;
+	const scale = (actor.scale ?? 1) * character.scale * appear;
 	const skin = character.skin;
 	const tagPulse = 1 + Math.sin(t * 3.2 + ph) * 0.05;
 	const tagBob = Math.sin(t * 1.9 + ph) * 0.07;
 
 	return (
-		<group position={pos} rotation={[0, actor.rotY, 0]} scale={scale}>
-			<group position={[0, pose.y, 0]} rotation={[pose.rotX, 0, pose.rotZ]}>
+		<group position={pos} rotation={[0, actor.rotY, 0]} scale={Math.max(0.0001, scale)}>
+			{/* rotation happens around (0, pivotY): feet for falls, the tucked centre for rolls */}
+			<group position={[pose.x, pose.y + pose.pivotY, pose.z]} rotation={[pose.rotX, pose.yaw, pose.rotZ]}>
+			<group position={[0, -pose.pivotY, 0]} scale={[1, pose.squash, 1]}>
 				{/* torso: 2 x 2 x 1 studs */}
 				<group position={[0, 3 * STUD, 0]} scale={[1, pose.breathe, 1]}>
 					<HB size={[2 * STUD, 2 * STUD, STUD]} color={character.shirt} position={[0, 0, 0]} r={0.035} />
@@ -563,6 +788,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					<group key={i} position={[x, 4 * STUD - 0.1, 0]} rotation={[arm[0], 0, arm[1]]}>
 						<HB size={[STUD, 1.22 * STUD, STUD]} color={character.shirt} position={[0, 0.1 - 0.61 * STUD, 0]} r={0.035} />
 						<HB size={[STUD - 0.005, 0.78 * STUD, STUD - 0.005]} color={skin} position={[0, 0.1 - 1.22 * STUD - 0.39 * STUD, 0]} r={0.035} />
+						{actor.handFx && actor.handFx !== 'none' ? <HandFx type={actor.handFx} t={t} seed={i + index * 3} /> : null}
 						{i === 1 && actor.prop === 'phone' ? (
 							<group position={[0, -1.0, 0.16]}>
 								<Box size={[0.26, 0.44, 0.06]} color="#1B1F2A" r={0.03} />
@@ -588,6 +814,29 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					</group>
 				))}
 			</group>
+			</group>
+			{/* props carried by the whole body */}
+			{actor.prop === 'car' ? (
+				<group position={[0, 2.95 + pose.y, 0]} scale={0.42} rotation={[0, Math.PI / 2, 0]}>
+					<Car position={[0, 0, 0]} color="#3D7DD8" lighting="day" lights={false} />
+				</group>
+			) : null}
+			{actor.prop === 'jar' ? (
+				<group position={[0, 2.0 + pose.y, 0.75]}>
+					<mesh>
+						<cylinderGeometry args={[0.32, 0.32, 0.6, 20]} />
+						<meshStandardMaterial color="#B9F3FF" transparent opacity={0.45} roughness={0.1} />
+					</mesh>
+					<HandFx type="glow" t={t} seed={7} />
+				</group>
+			) : null}
+			{actor.prop === 'backpack' ? <Box size={[0.8, 0.85, 0.35]} color="#E8B04A" position={[0, 1.6 + pose.y, -0.45]} r={0.08} /> : null}
+			{actor.frozen ? (
+				<mesh position={[0, 1.45, 0]}>
+					<boxGeometry args={[1.85, 3.1, 1.1]} />
+					<meshStandardMaterial color="#BFEFFF" transparent opacity={0.42} roughness={0.08} metalness={0.1} emissive="#5FC8FF" emissiveIntensity={0.25} />
+				</mesh>
+			) : null}
 			{/* floating world-rule tag (e.g. the glowing number) */}
 			{tagText !== null && showTag ? (
 				<group position={[0, TAG_Y + Math.max(0, pose.y) + tagBob, 0]}>

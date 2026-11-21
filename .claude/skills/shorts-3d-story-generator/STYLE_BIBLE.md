@@ -251,6 +251,29 @@ Cut frequency is 1.5–3.0 s in the body and ≤ 1.7 s inside the 0–5 s hook.
 | Sparkles | 18 four-point stars rising and twinkling around a character |
 | Confetti | 70 tumbling paper planes in 6 colours |
 
+### 4.5b Staging: every sentence shows what it says
+
+`scripts/scene_director.py` splits beats into per-sentence moments and stages each one from its
+words. The table lists the most common mappings; all are timed to the verb's word timestamp.
+
+| Line says | On screen |
+|---|---|
+| "X came / attacked" (villains) | leader gravity-drops from y 11 (0.6 s, ease-in), landing squash + shockwave + dust + thud/impact; others step out of a swirling portal |
+| "sneezes … catch fire" | head tips back 0.75 s, snaps forward (poof); the nearest named object bursts into flames and chars |
+| "lifts her car" | arms overhead holding a car, wobbling |
+| "threw a fireball" | wind-up and throw; a flaming projectile arcs to the target and explodes |
+| "fire fists" / "spark" | flames or glow live in the fists (they follow every pose) |
+| "froze / ice" | ice shards erupt with frost mist; a frozen target is encased in ice |
+| "drained / power is gone / fire went out" | purple energy beam from victim to villain; victim knocked back, hand fire goes out |
+| "fell / tripped / rolled / dodged" | real one-shots: topple onto the back (bounce), stumble face-down, tucked forward roll around the body centre, side-steps with a deep lean |
+| "dropped out of the sky" | falls from y 8 while toppling, lands with a thud |
+| "shattered / exploded / Crack!" | white flash, fireball turning to smoke, debris, camera shake, boom |
+| "sent them away" | villains flee |
+
+Fire is layered flame-tongue sprites, a white-hot core, embers and a flickering point light. Ice is
+translucent crystal geometry. Electricity is jagged arcs regenerated 30×/s. All of them are pure
+functions of time.
+
 ### 4.6 Typography and diegetic UI
 
 - **Captions** (`PopCaptions.tsx`): **one word at a time**, lowercase, Arial Black 900 at 92 px, white
@@ -293,14 +316,14 @@ pipeline therefore switches beds explicitly.
 | Cue | Trigger | File | Vol |
 |---|---|---|---|
 | whoosh | every location change; very soft (0.09) on any cut that has no other cue | `whoosh.wav` | 0.18 |
-| magic_chime | the rule is stated or triggered; counters tick; the transfer | `magic_chime.wav` | 0.50 |
+| magic_chime (airy shimmer, no melody) | the rule is stated or triggered; counters tick; the transfer | `magic_chime.wav` | 0.50 |
 | pop | badge or bubble appears | `pop.wav` | 0.40 |
 | phone_buzz | incoming call | `phone_buzz.wav` | 0.60 |
 | impact | "hit ignore", hard realisations | `impact.wav` | 0.60 |
 | text_ding | text message banner | `text_ding.wav` | 0.50 |
 | thunder / rain_thunder | storm establishing shot / rain bed under storm shots | `thunder.wav` / `rain_thunder.wav` | 0.75 / bed |
 | crowd_cheer | fame montage | `crowd_cheer.wav` | 0.45 |
-| sad_sting | the catch, the last word spent, "too late" | `sad_sting.wav` | 0.50 |
+| sad_sting (non-melodic low 'dun' hit, no piano) | the catch, the last word spent, "too late" | `sad_sting.wav` | 0.50 |
 | heartbeat | panic and running | `heartbeat.wav` | 0.60 |
 
 All SFX are synthesised deterministically by `scripts/04_prepare_assets.py`. To override one, drop a

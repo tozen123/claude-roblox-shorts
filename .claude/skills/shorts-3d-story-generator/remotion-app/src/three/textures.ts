@@ -111,3 +111,19 @@ export const beamTexture = () =>
 		ctx.fillStyle = h;
 		ctx.fillRect(0, 0, s, s);
 	});
+
+/** Flame tongue: bright base fading to a pointed, transparent tip (tint with the sprite colour). */
+export const flameTexture = () =>
+	make('flame', 128, (ctx, s) => {
+		const g = ctx.createRadialGradient(s / 2, s * 0.72, 2, s / 2, s * 0.6, s * 0.5);
+		g.addColorStop(0, 'rgba(255,255,255,1)');
+		g.addColorStop(0.35, 'rgba(255,255,255,0.8)');
+		g.addColorStop(1, 'rgba(255,255,255,0)');
+		ctx.fillStyle = g;
+		ctx.beginPath();
+		ctx.moveTo(s / 2, s * 0.04);
+		ctx.bezierCurveTo(s * 0.62, s * 0.3, s * 0.86, s * 0.55, s * 0.8, s * 0.78);
+		ctx.bezierCurveTo(s * 0.74, s * 0.97, s * 0.26, s * 0.97, s * 0.2, s * 0.78);
+		ctx.bezierCurveTo(s * 0.14, s * 0.55, s * 0.38, s * 0.3, s / 2, s * 0.04);
+		ctx.fill();
+	});

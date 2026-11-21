@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo} from 'react';
 import * as THREE from 'three';
-import type {Fx, Vec3} from '../types/storyboard';
+import type {Actor, Fx, Vec3} from '../types/storyboard';
+import {Arcs, Beam, Explosion, Fire, IceBurst, Portal} from './Elemental';
 import {seeded} from '../types/storyboard';
 import {clamp01, easeInOut, easeOut} from './common';
 import {glowTexture, heartTexture, puffTexture, ringTexture, starTexture} from './textures';
@@ -328,6 +329,71 @@ const Aura: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 	);
 };
 
+/** Fireball thrown from `from` to `to` over 0.55 s, then bursts. */
+const Fireball: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const from = fx.from ?? [0, 2, 0];
+	const to = fx.to ?? [2, 2, 0];
+	const age = t - (fx.start ?? shotStart);
+	const fly = 0.55;
+	const k = Math.min(1, Math.max(0, age / fly));
+	const e = 1 - (1 - k) * (1 - k);
+	const pos: Vec3 = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e + Math.sin(e * Math.PI) * 0.5 + floorY, from[2] + (to[2] - from[2]) * e];
+	return (
+		<group>
+			{age < fly ? <Fire position={[pos[0], pos[1] - 0.4, pos[2]]} size={0.55} t={t * 2} seed={3} /> : null}
+			{age < fly
+				? [1, 2, 3, 4].map((i) => {
+						const kk = Math.max(0, e - i * 0.07);
+						return (
+							<sprite key={i} position={[from[0] + (to[0] - from[0]) * kk, from[1] + (to[1] - from[1]) * kk + Math.sin(kk * Math.PI) * 0.5 + floorY, from[2] + (to[2] - from[2]) * kk]} scale={[0.5 - i * 0.08, 0.5 - i * 0.08, 1]}>
+								<spriteMaterial map={glowTexture()} color="#FF8A1E" transparent opacity={0.7 - i * 0.15} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+							</sprite>
+						);
+					})
+				: null}
+			<Explosion position={[to[0], to[1] - 0.6 + floorY, to[2]]} age={age - fly} size={0.6} seed={9} />
+		</group>
+	);
+};
+
+const FireFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const c = fx.from ?? [0, 0, 0];
+	const age = t - (fx.start ?? shotStart);
+	const grow = Math.min(1, age / 0.35);
+	return <Fire position={[c[0], c[1] + floorY, c[2]]} size={0.4 + 0.9 * grow} t={t} seed={Math.round(c[0] * 7 + c[2] * 3)} />;
+};
+
+const IceFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const c = fx.from ?? [0, 0, 0];
+	const age = t - (fx.start ?? shotStart);
+	return <IceBurst position={[c[0], c[1] + floorY, c[2]]} size={1.2} t={t} grow={Math.min(1, age / 0.6)} seed={2} />;
+};
+
+const ZapFx: React.FC<P> = ({fx, t, floorY}) => {
+	const a = fx.from ?? [0, 2, 0];
+	const b = fx.to ?? [a[0] + 2.5, a[1], a[2]];
+	return <Arcs from={[a[0], a[1] + floorY, a[2]]} to={[b[0], b[1] + floorY, b[2]]} t={t} count={3} />;
+};
+
+const BeamFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const a = fx.from ?? [0, 2, 0];
+	const b = fx.to ?? [2, 2, 0];
+	return <Beam from={[a[0], a[1] + floorY, a[2]]} to={[b[0], b[1] + floorY, b[2]]} t={t} age={t - (fx.start ?? shotStart)} color={fx.color ?? '#B57BFF'} />;
+};
+
+const PortalFx: React.FC<P> = ({fx, t, shotStart, shotEnd, floorY}) => {
+	const c = fx.from ?? [0, 1.5, 0];
+	const s = fx.start ?? shotStart;
+	const e = fx.end ?? shotEnd;
+	const k = Math.min(1, (t - s) / 0.4) * Math.min(1, Math.max(0, (e - t) / 0.4));
+	return <Portal position={[c[0], c[1] + floorY + 1.75, c[2] - 0.5]} t={t} k={Math.max(0, k)} color={fx.color ?? '#9B5CFF'} size={2.3} />;
+};
+
+const ExplosionFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const c = fx.from ?? [0, 0, 0];
+	return <Explosion position={[c[0], c[1] + floorY, c[2]]} age={t - (fx.start ?? shotStart)} size={1} seed={4} color={fx.color ?? '#FF9A2E'} />;
+};
+
 export const Effects: React.FC<{
 	fx: Fx[];
 	t: number;
@@ -335,6 +401,8 @@ export const Effects: React.FC<{
 	shotEnd: number;
 	floorY: number;
 	center: Vec3;
+	actors?: Actor[];
+	p?: number;
 }> = ({fx, t, shotStart, shotEnd, floorY, center}) => (
 	<>
 		{fx.map((f, i) => {
@@ -363,6 +431,20 @@ export const Effects: React.FC<{
 					return <Smoke key={i} {...p} />;
 				case 'aura':
 					return <Aura key={i} {...p} />;
+				case 'fire':
+					return <FireFx key={i} {...p} />;
+				case 'fireball':
+					return <Fireball key={i} {...p} />;
+				case 'ice':
+					return <IceFx key={i} {...p} />;
+				case 'zap':
+					return <ZapFx key={i} {...p} />;
+				case 'beam':
+					return <BeamFx key={i} {...p} />;
+				case 'portal':
+					return <PortalFx key={i} {...p} />;
+				case 'explosion':
+					return <ExplosionFx key={i} {...p} />;
 			}
 			return null;
 		})}

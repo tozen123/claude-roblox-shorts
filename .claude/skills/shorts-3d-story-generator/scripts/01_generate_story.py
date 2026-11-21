@@ -211,32 +211,42 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         for s in re.split(r"(?<=[.!?])\s+", b["text"]):
             if len(s.split()) > C.MAX_SENTENCE_WORDS:
                 warns.append(f"beat {i + 1}: sentence over {C.MAX_SENTENCE_WORDS} words — split it (reference mean is 7.5)")
-        v = b.get("visual", {})
-        for key, vocab in (("env", C.ENVIRONMENTS), ("lighting", C.LIGHTINGS), ("sky", C.SKY_EMOTIONS)):
-            if key in v and v[key] not in vocab:
-                errors.append(f"beat {i + 1}: visual.{key}={v[key]!r} not in {vocab}")
-        for cam in v.get("cameras", []):
-            if cam not in C.CAMERAS:
-                errors.append(f"beat {i + 1}: camera {cam!r} not in {C.CAMERAS}")
-        for a in v.get("actors", []):
-            if a["id"] not in chars and not re.match(r"npc\d+$", a["id"]):
-                errors.append(f"beat {i + 1}: actor {a['id']!r} is not a character id (or npcN)")
-            if a.get("anim", "idle") not in C.ANIMS:
-                errors.append(f"beat {i + 1}: anim {a.get('anim')!r} not in {C.ANIMS}")
-            if a.get("expression", "neutral") not in C.EXPRESSIONS:
-                errors.append(f"beat {i + 1}: expression {a.get('expression')!r} not in {C.EXPRESSIONS}")
-            if a.get("move") and a["move"] not in C.MOVES:
-                errors.append(f"beat {i + 1}: move {a['move']!r} not in {C.MOVES}")
-        for s in v.get("sfx", []):
-            name = s if isinstance(s, str) else s.get("name")
-            if name not in C.SFX:
-                errors.append(f"beat {i + 1}: sfx {name!r} not in {C.SFX}")
-        for f in v.get("fx", []):
-            if f.split(":")[0] not in C.FX:
-                errors.append(f"beat {i + 1}: fx {f!r} not in {C.FX}")
-        for u in v.get("ui", []):
-            if u.get("type") not in ("badge", "bubble", "phone"):
-                errors.append(f"beat {i + 1}: ui type {u.get('type')!r} invalid")
+        v0 = b.get("visual", {})
+        for mi, v in enumerate([v0, *v0.get("moments", [])]):  # a beat and each of its moments
+            where = f"beat {i + 1}" + (f" moment {mi}" if mi else "")
+            if mi and "on" not in v:
+                errors.append(f"{where}: a moment needs \"on\" (the word that starts it)")
+            for key, vocab in (("env", C.ENVIRONMENTS), ("lighting", C.LIGHTINGS), ("sky", C.SKY_EMOTIONS)):
+                if key in v and v[key] not in vocab:
+                    errors.append(f"{where}: visual.{key}={v[key]!r} not in {vocab}")
+            for cam in v.get("cameras", []):
+                if cam not in C.CAMERAS:
+                    errors.append(f"{where}: camera {cam!r} not in {C.CAMERAS}")
+            for a in v.get("actors", []):
+                if a["id"] not in chars and not re.match(r"npc\d+$", a["id"]):
+                    errors.append(f"{where}: actor {a['id']!r} is not a character id (or npcN)")
+                if a.get("anim", "idle") not in C.ANIMS:
+                    errors.append(f"{where}: anim {a.get('anim')!r} not in {C.ANIMS}")
+                if a.get("expression", "neutral") not in C.EXPRESSIONS:
+                    errors.append(f"{where}: expression {a.get('expression')!r} not in {C.EXPRESSIONS}")
+                if a.get("move") and a["move"] not in C.MOVES:
+                    errors.append(f"{where}: move {a['move']!r} not in {C.MOVES}")
+            for s in v.get("sfx", []):
+                name = s if isinstance(s, str) else s.get("name")
+                if name not in C.SFX:
+                    errors.append(f"{where}: sfx {name!r} not in {C.SFX}")
+            for f in v.get("fx", []):
+                if (f if isinstance(f, str) else str(f.get("type", ""))).split(":")[0] not in C.FX:
+                    errors.append(f"{where}: fx {f!r} not in {C.FX}")
+            for u in v.get("ui", []):
+                if u.get("type") not in ("badge", "bubble", "phone"):
+                    errors.append(f"{where}: ui type {u.get('type')!r} invalid")
+            for pr in v.get("props", []):
+                if pr.get("type") not in C.PROPS:
+                    errors.append(f"{where}: prop {pr.get('type')!r} not in {C.PROPS}")
+            for a in v.get("actors", []):
+                if a.get("handFx", "none") not in C.HAND_FX:
+                    errors.append(f"{where}: handFx {a.get('handFx')!r} not in {C.HAND_FX}")
     tagged = [i + 1 for i, b in enumerate(beats) for a in b.get("visual", {}).get("actors", []) if "tag" in a or "tagTo" in a]
     tagged += [i + 1 for i, b in enumerate(beats) if b.get("visual", {}).get("crowd_tags")]
     if tagged and not story.get("show_tags"):

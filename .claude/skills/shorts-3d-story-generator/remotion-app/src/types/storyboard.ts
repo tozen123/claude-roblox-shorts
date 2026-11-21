@@ -51,6 +51,22 @@ export const ANIMS = [
 	'lie',
 	'point',
 	'laugh',
+	// one-shot / action anims (timed from actor.animStart)
+	'sneeze',
+	'fly',
+	'lift',
+	'punch',
+	'kick',
+	'dodge',
+	'roll',
+	'trip',
+	'grab',
+	'throw',
+	'cast',
+	'land',
+	'hit',
+	'pushup',
+	'block',
 ] as const;
 export const FX_TYPES = [
 	'orbs',
@@ -64,7 +80,16 @@ export const FX_TYPES = [
 	'smoke',
 	'aura',
 	'shake',
+	'fire',
+	'fireball',
+	'ice',
+	'zap',
+	'beam',
+	'portal',
+	'explosion',
 ] as const;
+export const HAND_FX = ['fire', 'ice', 'zap', 'glow'] as const;
+export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder'] as const;
 
 export const characterSchema = z.object({
 	id: z.string(),
@@ -93,7 +118,17 @@ export const actorSchema = z.object({
 	anim: z.enum(ANIMS).default('idle'),
 	expression: z.enum(EXPRESSIONS).default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'none']).default('none'),
+	/** absolute time the current (one-shot) anim started; poses are timed from it */
+	animStart: z.number().optional(),
+	/** absolute-time motion (supersedes pos/to interpolation): ease 'inout' | 'in' (gravity) | 'out' | 'linear' */
+	path: z.object({from: vec3, to: vec3, start: z.number(), end: z.number(), ease: z.string().default('inout')}).optional(),
+	/** entrance: the actor appears at `appearAt` via a portal / poof (scales in) */
+	appear: z.enum(['portal', 'poof', 'none']).default('none'),
+	appearAt: z.number().optional(),
+	/** effect held in both hands (fire fists, ice hands, sparks) */
+	handFx: z.enum(['fire', 'ice', 'zap', 'glow', 'none']).default('none'),
+	frozen: z.boolean().default(false),
 	scale: z.number().optional(),
 	flip: z.boolean().default(false),
 	/** background crowd member: its tag only shows in wide / top-down shots */
@@ -109,6 +144,15 @@ export const cameraSchema = z.object({
 	seed: z.number().default(0),
 	/** actor id the camera follows while it moves (focus tracks its interpolated position) */
 	track: z.string().optional(),
+});
+
+export const propSchema = z.object({
+	type: z.enum(PROP_TYPES),
+	pos: vec3,
+	rotY: z.number().default(0),
+	scale: z.number().default(1),
+	/** fire on this prop from this absolute time */
+	burnAt: z.number().optional(),
 });
 
 export const fxSchema = z.object({
@@ -159,6 +203,7 @@ export const shotSchema = z.object({
 	camera: cameraSchema,
 	actors: z.array(actorSchema),
 	fx: z.array(fxSchema).default([]),
+	props: z.array(propSchema).default([]),
 	ui: z.array(uiSchema).default([]),
 	text: z.string().default(''),
 });
@@ -219,6 +264,7 @@ export type Character = z.infer<typeof characterSchema>;
 export type Actor = z.infer<typeof actorSchema>;
 export type CameraSpec = z.infer<typeof cameraSchema>;
 export type Fx = z.infer<typeof fxSchema>;
+export type SceneProp = z.infer<typeof propSchema>;
 export type UiCue = z.infer<typeof uiSchema>;
 export type Shot = z.infer<typeof shotSchema>;
 export type Word = z.infer<typeof wordSchema>;

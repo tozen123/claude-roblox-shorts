@@ -40,11 +40,15 @@ CAMERAS = ["wide_establishing", "low_angle_hero", "over_the_shoulder", "tight_fa
 EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry"]
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
-         "phone", "lie", "point", "laugh"]
-FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake"]
-SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat"]
+         "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block"]
+FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
+      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion"]
+HAND_FX = ["fire", "ice", "zap", "glow", "none"]
+PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder"]
+SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",
+       "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser"]
 HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald"]
-MOVES = ["enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat"]
+MOVES = ["enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
 
 ACT_DEFAULTS = {
     1: {"env": "town_square", "lighting": "day", "sky": "smiling"},

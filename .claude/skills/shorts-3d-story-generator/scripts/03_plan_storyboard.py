@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline_common as C  # noqa: E402
+import scene_director  # noqa: E402
 
 HOOK_WINDOW = 5.0
 HOOK_MAX_SHOT = 1.7
@@ -32,7 +33,8 @@ MIN_SHOT = 0.75
 SPACING = 1.9
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
 WHOOSH_CUT_VOL = 0.09  # soft cue on otherwise-silent cuts (was 0.16)
-SFX_VOL = {"whoosh": 0.18, "magic_chime": 0.5, "pop": 0.4, "phone_buzz": 0.6, "text_ding": 0.5, "thunder": 0.75,
+SFX_VOL = {"fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.55, "thud": 0.55, "poof": 0.45, "boom": 0.6, "riser": 0.35,
+           "whoosh": 0.18, "magic_chime": 0.5, "pop": 0.4, "phone_buzz": 0.6, "text_ding": 0.5, "thunder": 0.75,
            "crowd_cheer": 0.45, "sad_sting": 0.5, "impact": 0.6, "heartbeat": 0.6}
 BGM_OPEN, BGM_DUCKED = 0.5, 0.2
 
@@ -86,7 +88,7 @@ class Planner:
         return default
 
     # ------------------------------------------------------------ blocking
-    def block(self, v: dict, env: str) -> tuple[list[dict], list[float]]:
+    def block(self, v: dict, env: str, bs: float = 0.0, be: float = 0.0) -> tuple[list[dict], list[float]]:
         """Returns (actors with pos/to for the whole beat, focus point)."""
         z0 = ENV_Z.get(env, 0.0)
         main = v.get("actors", [])
@@ -125,6 +127,8 @@ class Planner:
                 rot = math.pi
             elif mv == "approach":
                 to, pos = pos, [pos[0], pos[1], pos[2] - 6]
+            elif mv == "flee":
+                to, rot = [pos[0] + 9, pos[1], pos[2] - 3], 2.0
             elif mv == "retreat":
                 to, rot = [pos[0], pos[1], pos[2] - 7], math.pi
             face = a.get("face")
@@ -139,6 +143,30 @@ class Planner:
             actor = {"id": a["id"], "pos": [round(p, 3) for p in pos], "rotY": round(a.get("rotY", rot), 3), "anim": anim,
                      "expression": a.get("expression", "neutral"), "prop": a.get("prop", "none"),
                      "flip": bool(a.get("flip", n >= 2 and i >= n / 2 and anim in ("hold_hands", "wave", "point", "phone")))}
+            at = float(a.get("_at", bs))
+            actor["animStart"] = round(at, 3)
+            for k in ("handFx", "frozen"):
+                if a.get(k) not in (None, "none", False):
+                    actor[k] = a[k]
+            if mv in ("drop_in", "sky_drop"):
+                # gravity drop onto the mark: ease-in fall, impact at at+0.6 (landing pose / topple)
+                hi = 11.0 if mv == "drop_in" else 8.0
+                actor["path"] = {"from": [round(pos[0], 3), hi, round(pos[2], 3)], "to": [round(p, 3) for p in pos],
+                                 "start": round(at, 3), "end": round(at + 0.6, 3), "ease": "in"}
+                if mv == "drop_in":
+                    actor["anim"] = "land"
+                    actor["animStart"] = round(at + 0.6, 3)
+                    actor["_impact"] = round(at + 0.6, 3)
+                to = None
+            elif mv == "portal_in":
+                actor["appear"], actor["appearAt"] = "portal", round(at + 0.3, 3)
+                actor["path"] = {"from": [round(pos[0], 3), pos[1], round(pos[2] - 1.6, 3)], "to": [round(p, 3) for p in pos],
+                                 "start": round(at + 0.3, 3), "end": round(at + 1.1, 3), "ease": "out"}
+                actor["_portal"] = round(at, 3)
+                to = None
+            elif to:
+                actor["path"] = {"from": [round(p, 3) for p in pos], "to": [round(p, 3) for p in to],
+                                 "start": round(min(at, be - 0.4), 3), "end": round(max(at + 0.5, be), 3), "ease": "inout"}
             if to:
                 actor["to"] = [round(p, 3) for p in to]
             if "scale" in a:
@@ -204,7 +232,8 @@ class Planner:
         if preset in ("tight_face", "low_angle_hero") and mains:
             a = spk or (mains[tight_i % len(mains)] if preset == "tight_face" else mains[0])
             p = lerp3(a["pos"], a.get("to", a["pos"]), frac)
-            y = p[1] + (-0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0)
+            sc = float(a.get("scale") or 1.0)
+            y = p[1] + (-0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0) - (1 - sc) * 2.4
             if preset == "tight_face" or len(mains) == 1:
                 cam["focus"] = [p[0], round(y, 3), p[2]]
                 cam["yaw"] = round(max(-1.1, min(1.1, a["rotY"] * 0.85)), 3) if abs(a["rotY"]) < 2 else round(a["rotY"], 3)
@@ -251,8 +280,10 @@ class Planner:
             act_start.setdefault(act, starts[bi])
             v = dict(sb.get("visual", {}))
             base = prev_v if act == prev_act else {}
+            # set/lighting/sky carry over until the story changes them (across acts too); the per-act
+            # defaults only seed the very first beat, since act meaning differs per story shape
             for key in ("env", "lighting", "sky"):
-                v.setdefault(key, base.get(key, C.ACT_DEFAULTS[act][key]))
+                v.setdefault(key, (prev_v or {}).get(key, C.ACT_DEFAULTS[act][key]))
             if "actors" not in v and "crowd" not in v and base:
                 v["actors"] = base.get("actors", [])
             prev_v, prev_act = v, act
@@ -260,7 +291,7 @@ class Planner:
             env, lighting = v["env"], v["lighting"]
             self.cur_env = env
             sky = {"body": v.get("sky_body", "moon" if lighting == "night" else "sun"), "emotion": v["sky"]}
-            actors, focus = self.block(v, env)
+            actors, focus = self.block(v, env, bs, be)
             n_main = len(v.get("actors", []))
 
             # ---- fx (absolute times)
@@ -270,7 +301,10 @@ class Planner:
                 if isinstance(spec, str):
                     typ, arg = spec.split(":", 1)
                     spec = {"type": typ, "arg": arg}
-                item = {"type": spec["type"], "start": round(self.anchor(tb, spec.get("on"), bs), 3), "end": round(be, 3)}
+                t_fx = spec["_t"] if "_t" in spec else self.anchor(tb, spec.get("on"), bs)
+                item = {"type": spec["type"], "start": round(max(0.0, t_fx), 3), "end": round(be, 3)}
+                if "_dur" in spec:
+                    item["end"] = round(t_fx + spec["_dur"], 3)
                 if spec.get("color"):
                     item["color"] = spec["color"]
                 arg = spec.get("arg", "")
@@ -282,6 +316,68 @@ class Planner:
                     p = a.get("to", a["pos"])
                     return [p[0], round(p[1] + (1.7 if a["anim"] == "sit" else 2.4), 3), p[2]]
 
+                def actor_of(cid: str):
+                    return next((x for x in actors if x["id"] == cid), None)
+
+                def floor(cid: str) -> list[float]:
+                    a = actor_of(cid)
+                    if not a:
+                        return [focus[0], 0.0, focus[2]]
+                    q = a.get("to", a["pos"])
+                    return [q[0], 0.0, q[2]]
+
+                def chest(cid: str) -> list[float]:
+                    q = floor(cid)
+                    return [q[0], 1.6, q[2]]
+
+                def hand(cid: str) -> list[float]:
+                    a = actor_of(cid)
+                    q = floor(cid)
+                    ry = a["rotY"] if a else 0.0
+                    return [round(q[0] + math.sin(ry) * 0.75, 3), 1.9, round(q[2] + math.cos(ry) * 0.75, 3)]
+
+                if "at" in spec:
+                    at_ = list(spec["at"]) + [0.0] * (3 - len(spec["at"]))
+                    item["from"] = [at_[0], at_[1], at_[2]] if len(spec["at"]) == 3 else [at_[0], 0.0, at_[1]]
+                    if item["type"] in ("explosion",):
+                        item["end"] = round(item["start"] + 1.8, 3)
+                    fx.append(item)
+                    continue
+                if item["type"] == "fire" and arg:
+                    a = actor_of(arg)
+                    if a:
+                        a["handFx"] = "fire"
+                    continue
+                if item["type"] in ("fireball", "zap", "beam"):
+                    src, _, dst = arg.partition(">")
+                    if item["type"] == "beam":
+                        item["from"], item["to"] = chest(src), hand(dst) if dst else chest(src)
+                    else:
+                        item["from"] = hand(src)
+                        if dst and actor_of(dst):
+                            item["to"] = chest(dst)
+                        else:
+                            h = hand(src)
+                            ry = actor_of(src)["rotY"] if actor_of(src) else 0.0
+                            item["to"] = [round(h[0] + math.sin(ry) * 4, 3), 1.6, round(h[2] + math.cos(ry) * 4, 3)]
+                    if item["type"] == "fireball":
+                        item["end"] = round(item["start"] + 1.9, 3)
+                    item["color"] = spec.get("color", item.get("color"))
+                    if item["color"] is None:
+                        item.pop("color")
+                    fx.append(item)
+                    continue
+                if item["type"] in ("ice", "explosion", "portal"):
+                    item["from"] = floor(arg) if arg else [focus[0], 0.0, focus[2]]
+                    if item["type"] == "ice" and arg and actor_of(arg) and spec.get("freeze", False):
+                        actor_of(arg)["frozen"] = True
+                    if item["type"] == "explosion":
+                        item["from"][1] = 0.6
+                        item["end"] = round(item["start"] + 1.8, 3)
+                    if item["type"] == "portal":
+                        item["end"] = round(item["start"] + 1.6, 3)
+                    fx.append(item)
+                    continue
                 if item["type"] == "orbs":
                     src, _, dst = arg.partition(">")
                     item["from"], item["to"] = head(src), head(dst)
@@ -298,6 +394,24 @@ class Planner:
                     else:
                         self.rain_spans.append([bs, be])
                 fx.append(item)
+
+            for a in actors:
+                if "_portal" in a:
+                    t0 = a.pop("_portal")
+                    q = a["path"]["to"]
+                    fx.append({"type": "portal", "start": t0, "end": round(t0 + 1.7, 3), "from": [q[0], 0.0, q[2]]})
+                if "_impact" in a:
+                    t0 = a.pop("_impact")
+                    q = a["path"]["to"]
+                    fx.append({"type": "shockwave", "start": t0, "end": round(t0 + 1.0, 3), "from": [q[0], 0.0, q[2]], "color": "#C9A0FF"})
+                    fx.append({"type": "smoke", "start": t0, "end": round(min(be, t0 + 1.8), 3), "from": [q[0], 0.0, q[2]], "color": "#9A93A8"})
+                    self.sfx.append({"file": "thud.wav", "t": round(t0, 3), "volume": SFX_VOL["thud"]})
+                    self.sfx.append({"file": "impact.wav", "t": round(t0, 3), "volume": 0.45})
+            props = self.place_props(v, actors, bs)
+            hot = [p_ for p_ in props if "burnAt" in p_ and bs <= p_["burnAt"] <= be + 0.5]
+            if hot:
+                pts = [a.get("to", a["pos"]) for a in actors if not a.get("extra")] + [p_["pos"] for p_ in hot]
+                focus = [round(sum(q[0] for q in pts) / len(pts), 3), focus[1], round(sum(q[2] for q in pts) / len(pts), 3)]
 
             # ---- ui (absolute times)
             ui = []
@@ -321,7 +435,9 @@ class Planner:
             for s in v.get("sfx", []):
                 name, on = (s, None) if isinstance(s, str) else (s["name"], s.get("on"))
                 listed.append(name)
-                t = self.anchor(tb, on, bs)
+                t = s["t"] if isinstance(s, dict) and "t" in s else self.anchor(tb, on, bs)
+                if any(x["file"] == f"{name}.wav" and abs(x["t"] - t) < 0.25 for x in self.sfx):
+                    continue
                 if name == "whoosh":
                     t = max(0.0, bs - 0.14)
                 self.sfx.append({"file": f"{name}.wav", "t": round(t, 3), "volume": SFX_VOL.get(name, 0.4)})
@@ -369,6 +485,7 @@ class Planner:
                     "id": f"b{bi + 1:02d}s{j + 1}", "start": round(s0, 3), "end": round(s1, 3), "act": act, "env": env, "lighting": lighting,
                     "sky": sky, "camera": cam, "actors": sub,
                     "fx": [f for f in fx if f["start"] < s1 and f["end"] > s0],
+                    "props": props,
                     "ui": [], "text": sb["text"] if j == 0 else "",
                 })
             if last_beat:
@@ -383,6 +500,33 @@ class Planner:
         self.enforce_hook()
         self.auto_fx()
         return self.assemble(act_start)
+
+    PROP_OFFSET = {"car": (2.4, -0.8), "crib": (0.0, -0.05), "curtains": (1.9, -1.1), "jar": (0.9, 0.4), "backpack": (0.8, 0.3),
+                   "table": (2.0, -0.5), "cake": (1.1, 0.6), "boulder": (2.2, -0.6)}
+
+    def place_props(self, v: dict, actors: list[dict], bs: float) -> list[dict]:
+        out = []
+        for pr in v.get("props", []):
+            near = next((a for a in actors if a["id"] == pr.get("near")), actors[0] if actors else None)
+            q = near.get("to", near["pos"]) if near else [0.0, 0.0, 0.0]
+            dx, dz = self.PROP_OFFSET.get(pr["type"], (1.5, 0.0))
+            if "offset" in pr:
+                dx, dz = pr["offset"][0], pr["offset"][-1]
+            pos = list(pr["at"]) if "at" in pr else [round(q[0] + dx, 3), 0.0, round(q[2] + dz, 3)]
+            if len(pos) == 2:
+                pos = [pos[0], 0.0, pos[1]]
+            item = {"type": pr["type"], "pos": pos, "rotY": pr.get("rotY", 0.0), "scale": pr.get("scale", 1.0)}
+            burn = pr.get("_burn")
+            if burn is None and pr.get("burn"):
+                burn = bs + 0.3
+            if burn is not None:
+                item["burnAt"] = round(burn, 3)
+            if pr["type"] == "crib" and near and (near.get("scale") or 1) < 0.8:
+                near["pos"] = [near["pos"][0], 0.85, near["pos"][2]]  # the baby stands in the crib
+                if "to" in near:
+                    near["to"] = [near["to"][0], 0.85, near["to"][2]]
+            out.append(item)
+        return out
 
     def auto_sfx(self, name: str, t: float, v: dict) -> None:
         listed = [s if isinstance(s, str) else s["name"] for s in v.get("sfx", [])]
@@ -529,7 +673,8 @@ def main() -> int:
         print("[storyboard] BLOCKED: story.json is not approved (Stage 2 gate).", file=sys.stderr)
         return 2
     ts = C.load_json(wd / "timestamps.json")
-    sb = Planner(story, ts).plan()
+    story_x, ts_x = scene_director.expand(story, ts)  # per-sentence moments + script-to-action staging
+    sb = Planner(story_x, ts_x).plan()
     C.save_json(wd / "storyboard.json", sb)
     (wd / "storyboard_summary.md").write_text(summarize(sb), encoding="utf-8")
     shots = sb["shots"]
