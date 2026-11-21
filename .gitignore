@@ -1,0 +1,22 @@
+# Secrets
+.env
+.env.*
+
+# Dependencies and build output
+node_modules/
+.claude/skills/shorts-3d-story-generator/remotion-app/public/runs/
+.claude/skills/shorts-3d-story-generator/remotion-app/out/
+__pycache__/
+*.pyc
+
+# Generated videos and working files
+shorts-output/
+analysis/out/
+analysis/run.log
+
+# Third party media (copyrighted, not redistributed)
+youtube-references/
+sfx/
+*.mp3
+*.mp4
+*.wav

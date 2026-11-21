@@ -1,0 +1,243 @@
+import {z} from 'zod';
+
+/** Strict contract between scripts/03_plan_storyboard.py and the Remotion app. */
+
+export const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+
+export const ENVIRONMENTS = [
+	'town_square',
+	'suburban_street',
+	'water_tower',
+	'school_hallway',
+	'park_tree',
+	'storm_sky',
+	'bedroom',
+] as const;
+export const LIGHTINGS = ['day', 'golden', 'night', 'storm'] as const;
+export const CAMERA_PRESETS = [
+	'wide_establishing',
+	'low_angle_hero',
+	'over_the_shoulder',
+	'tight_face',
+	'vertigo_top_down',
+	'side_tracking',
+	'medium_two',
+] as const;
+export const EXPRESSIONS = [
+	'happy',
+	'excited',
+	'neutral',
+	'sad',
+	'shocked',
+	'crying',
+	'angry',
+] as const;
+export const SKY_EMOTIONS = ['smiling', 'worried', 'frowning', 'crying'] as const;
+export const ANIMS = [
+	'idle',
+	'walk',
+	'run',
+	'float',
+	'wave',
+	'cheer',
+	'sit',
+	'talk',
+	'sad',
+	'reach',
+	'hold_hands',
+	'climb',
+	'fall',
+	'phone',
+	'lie',
+	'point',
+	'laugh',
+] as const;
+export const FX_TYPES = [
+	'orbs',
+	'rain',
+	'lightning',
+	'sparkles',
+	'confetti',
+	'hearts',
+	'shockwave',
+	'burst',
+	'smoke',
+	'aura',
+	'shake',
+] as const;
+
+export const characterSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	skin: z.string(),
+	shirt: z.string(),
+	pants: z.string(),
+	hair: z.string(),
+	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald']),
+	scale: z.number().default(1),
+});
+
+export const tagSchema = z.object({
+	text: z.string().optional(),
+	from: z.number().optional(),
+	to: z.number().optional(),
+	color: z.string().default('#7CF9FF'),
+	size: z.number().default(1),
+});
+
+export const actorSchema = z.object({
+	id: z.string(),
+	pos: vec3,
+	to: vec3.optional(),
+	rotY: z.number().default(0),
+	anim: z.enum(ANIMS).default('idle'),
+	expression: z.enum(EXPRESSIONS).default('neutral'),
+	tag: tagSchema.optional(),
+	prop: z.enum(['phone', 'treat', 'none']).default('none'),
+	scale: z.number().optional(),
+	flip: z.boolean().default(false),
+	/** background crowd member: its tag only shows in wide / top-down shots */
+	extra: z.boolean().default(false),
+});
+
+export const cameraSchema = z.object({
+	preset: z.enum(CAMERA_PRESETS),
+	focus: vec3,
+	target: vec3.optional(),
+	yaw: z.number().default(0),
+	zoom: z.number().default(1),
+	seed: z.number().default(0),
+	/** actor id the camera follows while it moves (focus tracks its interpolated position) */
+	track: z.string().optional(),
+});
+
+export const fxSchema = z.object({
+	type: z.enum(FX_TYPES),
+	from: vec3.optional(),
+	to: vec3.optional(),
+	start: z.number().optional(),
+	end: z.number().optional(),
+	color: z.string().optional(),
+});
+
+export const uiSchema = z.discriminatedUnion('type', [
+	z.object({
+		type: z.literal('badge'),
+		text: z.string(),
+		start: z.number(),
+		end: z.number(),
+		color: z.string().default('#FFD23F'),
+	}),
+	z.object({
+		type: z.literal('bubble'),
+		text: z.string(),
+		actor: z.string(),
+		start: z.number(),
+		end: z.number(),
+	}),
+	z.object({
+		type: z.literal('phone'),
+		mode: z.enum(['incoming', 'ignored', 'sms']),
+		name: z.string(),
+		text: z.string().default(''),
+		start: z.number(),
+		end: z.number(),
+	}),
+]);
+
+export const shotSchema = z.object({
+	id: z.string(),
+	start: z.number(),
+	end: z.number(),
+	act: z.number().int().min(1).max(5),
+	env: z.enum(ENVIRONMENTS),
+	lighting: z.enum(LIGHTINGS),
+	sky: z.object({
+		body: z.enum(['sun', 'moon']),
+		emotion: z.enum(SKY_EMOTIONS),
+	}),
+	camera: cameraSchema,
+	actors: z.array(actorSchema),
+	fx: z.array(fxSchema).default([]),
+	ui: z.array(uiSchema).default([]),
+	text: z.string().default(''),
+});
+
+export const wordSchema = z.object({
+	text: z.string(),
+	start: z.number(),
+	end: z.number(),
+	emph: z.boolean().default(false),
+});
+
+export const captionSchema = z.object({
+	start: z.number(),
+	end: z.number(),
+	words: z.array(wordSchema),
+});
+
+export const storyboardSchema = z.object({
+	meta: z.object({
+		title: z.string(),
+		fps: z.number(),
+		width: z.number(),
+		height: z.number(),
+		durationSec: z.number(),
+		durationInFrames: z.number().int(),
+	}),
+	audio: z.object({
+		dir: z.string(),
+		voice: z.string(),
+		voiceVolume: z.number().default(1),
+		bgm: z.array(
+			z.object({
+				file: z.string(),
+				start: z.number(),
+				end: z.number(),
+				volume: z.number(),
+			}),
+		),
+		/** full-length pre-mixed music bed (built by scripts/04_prepare_assets.py from `bgm` sections) */
+		bed: z.object({file: z.string(), volume: z.number().default(1)}).optional(),
+		duckedVolume: z.number(),
+		openVolume: z.number(),
+		speech: z.array(z.tuple([z.number(), z.number()])),
+		sfx: z.array(z.object({file: z.string(), t: z.number(), volume: z.number()})),
+	}),
+	captionStyle: z.object({
+		topPct: z.number(),
+		fontSize: z.number(),
+		maxWidthPct: z.number(),
+	}),
+	characters: z.array(characterSchema),
+	captions: z.array(captionSchema),
+	shots: z.array(shotSchema).min(1),
+});
+
+export type Vec3 = z.infer<typeof vec3>;
+export type Character = z.infer<typeof characterSchema>;
+export type Actor = z.infer<typeof actorSchema>;
+export type CameraSpec = z.infer<typeof cameraSchema>;
+export type Fx = z.infer<typeof fxSchema>;
+export type UiCue = z.infer<typeof uiSchema>;
+export type Shot = z.infer<typeof shotSchema>;
+export type Word = z.infer<typeof wordSchema>;
+export type Caption = z.infer<typeof captionSchema>;
+export type Storyboard = z.infer<typeof storyboardSchema>;
+export type Expression = (typeof EXPRESSIONS)[number];
+export type SkyEmotion = (typeof SKY_EMOTIONS)[number];
+export type Lighting = (typeof LIGHTINGS)[number];
+export type EnvName = (typeof ENVIRONMENTS)[number];
+export type Anim = (typeof ANIMS)[number];
+
+/** Deterministic seeded PRNG (mulberry32). Never use Math.random(). */
+export const seeded = (seed: number) => {
+	let a = (seed * 2654435761) >>> 0;
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+};
