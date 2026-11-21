@@ -104,6 +104,21 @@ tragedy; it now asks the writer to pick a shape (`scripts/story_archetypes.py`, 
 | `dark_twist` | Never Sleep With A Controller, Night Exhibits | expert guide/crew; one small wrongness; the goal; the wrongness clicks (villain or unreliable narrator) | eerie, short cold last line |
 | `pov_chaos` | Roman Soldier, WWI Soldier, Titanic (40–55 s) | "I woke up…" in history; an order; panicked opposite; accident chain; accidental hero (or fate refuses to change) | punchline or cliffhanger |
 
+**Ten more shapes beyond the corpus** (proven short-form engines, adapted to the same opening and
+devices): `loophole` (the rule read literally), `time_loop` (same day until fixed; DAY badges),
+`wish_backfire` (literal wish), `swap` (a day in the enemy's body), `secret_helper` (the hidden
+guardian revealed), `forbidden_pair` (two who must never touch; the touch is the solution),
+`fake_it` (mistaken for the strongest), `karma` (the rule pays you back), `countdown` (a timer that
+counts to the moment you save someone), `last_who_remembers` (the only one who remembers). Each has a
+hook formula, act spine, ending and a number-tag rule in `scripts/story_archetypes.py`.
+
+**Retention rules.** Rule as a question in 0–2 s; the hero's problem by 8 s; a reveal or reversal
+every 10–15 s; open a loop before closing one; specifics over generics; one ≤6-word spoken line per
+act; the last line makes the first line mean something new.
+
+**Floating number tags are opt-in** (`"show_tags": true`), only when the world rule itself is a
+visible number or word over heads (counters, timers, levels). Other premises get none.
+
 **Voice.** 13 of 15 are first person ("Me? I…", "My name is…"); only ★ and the school-monster cut
 are third person. Sentences are 3–9 words; Act 1 is funny even in sad stories.
 

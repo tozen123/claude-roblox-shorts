@@ -27,19 +27,22 @@ tell the user it is preview-quality only.
 
 1. Read what previous generations taught (short; calibrated word budget for the current voice):
    `python "$S/learnings.py"`
-2. Pick the story shape (all 15 references, not one): `python "$S/01_generate_story.py" --prompt "<premise>"`
-   creates the workdir, suggests a shape and prints the catalogue + that shape's act-by-act spine
+2. Pick the story shape (17: seven from the 15 references + ten proven short-form engines): `python "$S/01_generate_story.py" --prompt "<premise>"`
+   creates the workdir, suggests 3 candidate shapes and prints the catalogue (hooks, retention rules) + the first one's spine
    (`python "$S/story_archetypes.py" --id <shape>` for another). Choose what fits the premise —
-   triumph, reveal, origin, warning, tragedy, twist or slapstick. Never default to tragedy.
+   the one whose twist surprises most. Never default to tragedy; combining two shapes is fine.
 3. **You are the author.** Write `shorts-output/<slug>/story_draft.json` with `"archetype": "<shape>"`,
    sized to the learned word budget and the shape's runtime range:
    - Follow the shape's five acts and ending formula.
    - Voice of the references: first person by default ("Me? I…"), sentences 3–9 words, concrete
      nouns, a funny Act 1 even in sad stories, original lines only (never copy reference scripts).
-   - Use 7+ of the 12 craft devices (rule hook, "You see,", specific comic proofs, "here's the weird
+   - Follow the retention rules (a new reveal every 10–15 s; the last line re-means the first).
+   - Floating number tags are **off** unless the world rule is literally a visible number/word over heads:
+     then set `"show_tags": true` and use `tag`/`tagTo`. Don't invent numbers for other premises.
+   - Use 8+ of the 13 craft devices (rule hook, "You see,", specific comic proofs, "here's the weird
      part", self-intro, nickname paid off, a mentor's line repeated until it clicks, planted
      object/trait, everyone failing one by one, "anyone except me", micro-beat climax, "Now, every…"
-     ending that flips the rule).
+     ending that flips the rule, full-circle last line).
 4. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
    Fix every `[x]`; fix act-balance, length and craft-device warnings unless deliberate. The card
    shows the shape, the devices used and a runtime estimate from the voice's learned pace.
@@ -110,7 +113,7 @@ inherit within an act.
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
 | `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat`, or `{"name":"sad_sting","on":"zero"}` |
 
-Tips: put the rule's numbers in `tag`/`tagTo` so the viewer sees the rule; `npcN` for proofs and
+Tips: tags (`tag`, `tagTo`, `crowd_tags`) render only with `"show_tags": true`; `npcN` for proofs and
 for "everyone fails one by one"; two characters per shot; bubbles on dialogue; first-person
 narration still names the hero as a character (the camera needs an actor); match env/lighting to
 the shape (storm for crises, golden for wins, night for eerie codas).

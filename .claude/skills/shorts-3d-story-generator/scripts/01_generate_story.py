@@ -158,23 +158,6 @@ def template_story(prompt: str, target_seconds: float, seed: int) -> dict:
 # ------------------------------------------------------------------ validation
 
 
-SHAPE_HINTS = [
-    ("pov_chaos", r"\bi (woke|became|traveled|travelled)\b|\btime travel|\bhistory\b|\bin \d{3,4}\b"),
-    ("the_warning", r"\bevery \d+ years\b|\bonce (a|every)\b|\bfestival\b|\btide\b|\beclipse\b"),
-    ("dark_twist", r"\bgame\b|\bmuseum\b|\bheist\b|\btrap\b|\bstuck\b"),
-    ("secret_origin", r"\bforbidden\b|\bnever cross\b|\bline\b|\bmother\b|\bfather\b|\breal (mom|dad|parent)"),
-    ("tragic_sacrifice", r"\bshare|\bhalf\b|\bgive (away|up)\b|\btrade\b|\bsacrific"),
-    ("hidden_truth", r"\bmonster\b|\bchase|\bcurse|\bhaunt|\bpicks\b|\bghost\b"),
-    ("underdog_gift", r"\bexcept\b|\bworst\b|\bweakest\b|\buseless\b|\bno power|\bpowerless\b|\bwithout (one|a power)"),
-]
-
-
-def suggest_archetype(prompt: str) -> str:
-    low = prompt.lower()
-    hits = [k for k, rx in SHAPE_HINTS if re.search(rx, low)]
-    return "underdog_gift" if "underdog_gift" in hits else (hits[0] if hits else "underdog_gift")
-
-
 def validate(story: dict) -> tuple[list[str], list[str], dict]:
     errors, warns = [], []
     beats = story.get("beats", [])
@@ -238,6 +221,13 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         for u in v.get("ui", []):
             if u.get("type") not in ("badge", "bubble", "phone"):
                 errors.append(f"beat {i + 1}: ui type {u.get('type')!r} invalid")
+    tagged = [i + 1 for i, b in enumerate(beats) for a in b.get("visual", {}).get("actors", []) if "tag" in a or "tagTo" in a]
+    tagged += [i + 1 for i, b in enumerate(beats) if b.get("visual", {}).get("crowd_tags")]
+    if tagged and not story.get("show_tags"):
+        warns.append(f"beats {sorted(set(tagged))[:8]} set tags, but show_tags is off, so no floating numbers will render. "
+                     "Set \"show_tags\": true ONLY if the world rule is a visible number/word over heads.")
+    if story.get("show_tags") and not tagged:
+        warns.append("show_tags is on but no actor has a tag")
     total = sum(counts.values())
     import learnings  # calibrated pace from previous generations with this voice
     wpm, n_runs = learnings.effective_wpm()
@@ -256,8 +246,8 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     if arch != "pov_chaos" and sum(1 for b in beats if b.get("act") == 1) < 3:
         warns.append("act 1 should have >= 3 beats: the rule, how it works, 2-3 specific proofs")
     found, missing = SA.device_report(story)
-    if len(found) < 7:
-        warns.append(f"only {len(found)}/12 reference craft devices; consider: {', '.join(missing)} (story_archetypes.py lists them)")
+    if len(found) < 8:
+        warns.append(f"only {len(found)}/{len(SA.DEVICES)} craft devices; consider: {', '.join(missing)} (story_archetypes.py lists them)")
     hook_words = len(C.words_of(beats[0]["text"]))
     if hook_words > 20:
         warns.append(f"hook sentence is {hook_words} words; references land the rule in <= 3.5s (~12-16 words)")
@@ -280,7 +270,8 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
     A = SA.ARCHETYPES.get(arch or "", None)
     if A:
         L.append(f"Story shape   : {arch} — {A['title']} (like: {', '.join(A['refs'])})")
-        L.append(f"Craft devices : {len(stats.get('devices', []))}/12 — {', '.join(stats.get('devices', []))}")
+        L.append(f"Craft devices : {len(stats.get('devices', []))}/{len(SA.DEVICES)} — {', '.join(stats.get('devices', []))}")
+        L.append(f"Number tags   : {'ON (world rule is a visible number)' if story.get('show_tags') else 'off'}")
     L.append(f"Word count    : {stats.get('words')}   |  Pace: {stats.get('pace_wpm', C.TARGET_WPM)} WPM "
              f"({'learned from ' + str(stats.get('pace_runs')) + ' run(s)' if stats.get('pace_runs') else 'prior'} for this voice)")
     m, s = divmod(int(round(stats.get("est_seconds", 0))), 60)
@@ -359,8 +350,9 @@ def main() -> int:
         story = C.load_json(sp)
     elif a.prompt and not a.template:
         import story_archetypes as SA
-        sug = suggest_archetype(a.prompt)
-        print(f"[story] workdir: {wd}\n[story] suggested shape: {sug} (judge for yourself)\n")
+        cands = SA.suggest(a.prompt)
+        sug = cands[0]
+        print(f"[story] workdir: {wd}\n[story] candidate shapes: {', '.join(cands)} (judge for yourself; pick the one with the best twist)\n")
         print(SA.catalogue())
         print()
         print(SA.detail(sug))

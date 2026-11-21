@@ -39,6 +39,7 @@ CURATED = [
     "Pick the story shape from all 15 references (story_archetypes.py); do not default to the Never Let Go tragedy. Most references are first person, triumphant or twist endings.",
     "Every beat needs a visible action (anim, prop, fx or UI); narration-only beats render as talking heads.",
     "Say the numbers/names you want emphasised: digits and character names get bigger captions automatically.",
+    "Floating number tags only when the world rule is a visible number (show_tags: true); do not add numbers to every story.",
     "The word 'love' and a crowd_cheer SFX spawn hearts; impact spawns a shockwave + camera shake; magic_chime spawns a burst on the number tag. Use them on purpose, not on every beat.",
     "Close-ups follow the speaker of an active bubble; give dialogue beats a bubble on the speaker so the right face is framed.",
     "Back-facing actors (retreat/climb/face away) get close-ups that orbit to their face; do not fight this with rotY hacks.",

@@ -60,6 +60,8 @@ class Planner:
         self.npcs: dict[str, dict] = {}
         self.shots: list[dict] = []
         self.sfx: list[dict] = []
+        # floating number/word tags are a per-story choice: only worlds whose rule is a visible marker
+        self.show_tags = bool(self.story.get("show_tags", False))
         self.rain_spans: list[list[float]] = []
         self.prev_cam = None
         self.cur_env = ""
@@ -141,7 +143,7 @@ class Planner:
                 actor["to"] = [round(p, 3) for p in to]
             if "scale" in a:
                 actor["scale"] = a["scale"]
-            if "tag" in a or "tagTo" in a:
+            if self.show_tags and ("tag" in a or "tagTo" in a):
                 tag = {"color": a.get("tagColor", "#7CF9FF")}
                 if "tagTo" in a:
                     tag["from"], tag["to"] = float(a.get("tag", a["tagTo"])), float(a["tagTo"])
@@ -175,7 +177,7 @@ class Planner:
             c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 1.75, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
                  "rotY": round(-0.1 * (j - (k - 1) / 2), 3), "anim": v.get("crowd_anim", "idle"),
                  "expression": v.get("crowd_expr", "happy"), "prop": "none", "flip": False, "extra": True}
-            if tags:
+            if tags and self.show_tags:
                 c["tag"] = {"text": str(tags[j % len(tags)] if isinstance(tags, list) else r.randint(120, 9800)), "color": "#7CF9FF", "size": 0.8}
             out.append(c)
         return out, focus
@@ -422,7 +424,7 @@ class Planner:
             if kind == "impact":
                 add("shockwave", x["t"], 0.9, 0.0, "#FFFFFF")
             elif kind == "magic_chime":
-                add("burst", x["t"], 1.4, 3.55, "#FFE66D")  # at the number tag
+                add("burst", x["t"], 1.4, 3.55 if self.show_tags else 2.7, "#FFE66D")  # on the tag, or at head height
             elif kind == "crowd_cheer":
                 add("hearts", x["t"], 3.0, 2.9, "#FF5A8A")
         for w in self.words:
