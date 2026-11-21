@@ -27,7 +27,7 @@ import pipeline_common as C  # noqa: E402
 
 CLI = C.REMOTION_DIR / "node_modules" / "@remotion" / "cli" / "remotion-cli.js"
 TARGET_LUFS = -14.0
-LIMIT_LINEAR = 0.85  # -1.41 dBFS sample-peak ceiling (QA requires < -0.5 dBFS)
+LIMIT_LINEAR = 0.75  # -2.5 dBFS ceiling: leaves room for AAC overshoot on sharp hits (QA requires < -0.5 dBFS)
 
 
 def sh(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
@@ -110,7 +110,7 @@ def master_audio(src: Path, dst: Path) -> dict:
         gain = max(-12.0, min(12.0, TARGET_LUFS - float(meas.get("input_i", TARGET_LUFS))))
     except ValueError:
         gain = 0.0
-    af = f"volume={gain:.2f}dB,alimiter=limit={LIMIT_LINEAR}:attack=5:release=60:level=0:latency=1"
+    af = f"volume={gain:.2f}dB,alimiter=limit={LIMIT_LINEAR}:attack=1:release=60:level=0:latency=1"
     r = sh(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", af,
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(dst)])
     if r.returncode != 0:

@@ -33,7 +33,7 @@ MIN_SHOT = 0.75
 SPACING = 1.9
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
 WHOOSH_CUT_VOL = 0.09  # soft cue on otherwise-silent cuts (was 0.16)
-SFX_VOL = {"fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.55, "thud": 0.55, "poof": 0.45, "boom": 0.6, "riser": 0.35,
+SFX_VOL = {"fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.5, "thud": 0.5, "poof": 0.45, "boom": 0.5, "riser": 0.35,
            "whoosh": 0.18, "magic_chime": 0.5, "pop": 0.4, "phone_buzz": 0.6, "text_ding": 0.5, "thunder": 0.75,
            "crowd_cheer": 0.45, "sad_sting": 0.5, "impact": 0.6, "heartbeat": 0.6}
 BGM_OPEN, BGM_DUCKED = 0.5, 0.2
@@ -498,6 +498,11 @@ class Planner:
                     s["ui"].append(u)
 
         self.enforce_hook()
+        # the last image is the one viewers remember (and the loop point): never a top-down / far wide
+        last = self.shots[-1]
+        if last["camera"]["preset"] in ("vertigo_top_down", "wide_establishing", "side_tracking") and last["actors"]:
+            prev = self.shots[-2]["camera"]["preset"] if len(self.shots) > 1 else None
+            last["camera"] = {**last["camera"], "preset": "medium_two" if prev != "medium_two" else "low_angle_hero", "zoom": 1.0}
         self.auto_fx()
         return self.assemble(act_start)
 
