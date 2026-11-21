@@ -76,6 +76,10 @@ export const ANIMS = [
 	'hit',
 	'pushup',
 	'block',
+	'stance',
+	'strike',
+	'duck',
+	'lunge',
 	// interactions + acting
 	'hug',
 	'give',
@@ -145,9 +149,11 @@ export const actorSchema = z.object({
 	/** id of the character (or 'camera') this actor turns its head toward */
 	lookAt: z.string().optional(),
 	/** hand contact with another character: the arm(s) aim at a contact point on the partner and stop at its surface */
-	reach: z.object({to: z.string(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back']), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
+	reach: z.object({to: z.string(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back', 'arm']), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
 	/** expression changes at exact word times */
 	exprTimeline: z.array(z.object({t: z.number(), e: z.enum(EXPRESSIONS)})).optional(),
+	/** a sequence of actions inside one shot: each entry switches the anim (and restarts its clock) at t */
+	animTimeline: z.array(z.object({t: z.number(), anim: z.enum(ANIMS)})).optional(),
 	/** absolute time the current (one-shot) anim started; poses are timed from it */
 	animStart: z.number().optional(),
 	/** absolute-time motion (supersedes pos/to interpolation): ease 'inout' | 'in' (gravity) | 'out' | 'linear' */

@@ -619,6 +619,55 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.breathe = 1;
 			break;
 		}
+		case 'stance': {
+			// fighting stance: low, guard up, bouncing on the balls of the feet
+			const b = Math.abs(s(t * 6.5 + ph));
+			p.y = -0.12 - 0.05 * b;
+			p.rotX = 0.1;
+			p.armL = [-1.4, -0.38];
+			p.armR = [-1.15, 0.32];
+			p.legL = -0.32;
+			p.legR = 0.22;
+			p.headX = 0.06;
+			break;
+		}
+		case 'strike': {
+			// ONE big haymaker: wind-up (0-0.2 s), fist lands at 0.3 s, follow-through, back to guard
+			const wind = bump(0, 0.3, at);
+			const ext = ss(0.18, 0.3, at) * (1 - ss(0.55, 0.9, at));
+			p.armR = [-1.2 + 0.9 * wind - 0.45 * ext, 0.32 * (1 - ext)];
+			p.armL = [-1.35, -0.4];
+			p.z = 0.5 * ext;
+			p.rotX = 0.18 * ext - 0.08 * wind;
+			p.legL = -0.45 * ext - 0.25;
+			p.legR = 0.3 * ext + 0.15;
+			p.headX = 0.08;
+			break;
+		}
+		case 'duck': {
+			// drop under a swing (0-0.14 s), stay low, come back up by 0.9 s
+			const k = ss(0, 0.14, at) * (1 - ss(0.6, 0.9, at));
+			p.y = -0.75 * k;
+			p.rotX = 0.42 * k;
+			p.armL = [-1.7 * k - 0.3, -0.5 * k];
+			p.armR = [-1.7 * k - 0.3, 0.5 * k];
+			p.legL = -0.6 * k;
+			p.legR = -0.6 * k;
+			break;
+		}
+		case 'lunge': {
+			// throw the whole body forward with grabbing hands, then over-reach and stumble
+			const k = ss(0, 0.28, at);
+			const st = bump(0.3, 0.9, at);
+			p.z = 0.9 * k + 0.25 * st;
+			p.rotX = 0.38 * k + 0.15 * st;
+			p.armL = [-1.55 * k, -0.15];
+			p.armR = [-1.55 * k, 0.15];
+			p.legL = -0.55 * k;
+			p.legR = 0.35 * k;
+			p.headX = -0.15 * k;
+			break;
+		}
 		case 'block': {
 			const k = ss(0, 0.18, at);
 			p.armL = [-1.95 * k, -0.55 * k];
@@ -812,10 +861,18 @@ export const TAG_H = 0.7;
 
 export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0, lookTarget, reachTargets}) => {
 	const ph = index * 1.7 + character.id.length * 0.61;
-	const start = actor.animStart ?? shotStart;
+	// a timeline lets one shot hold a sequence of actions (stance -> strike -> recoil ...)
+	let anim = actor.anim;
+	let start = actor.animStart ?? shotStart;
+	for (const e of actor.animTimeline ?? []) {
+		if (t >= e.t) {
+			anim = e.anim;
+			start = e.t;
+		}
+	}
 	// frozen actors hold the pose they had when the ice hit
 	const tt = actor.frozen ? start + 0.4 : t;
-	const pose = poseFor(actor.anim, tt, ph, tt - start);
+	const pose = poseFor(anim, tt, ph, tt - start);
 	const flip = actor.flip ? -1 : 1;
 	let armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
 	let armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);

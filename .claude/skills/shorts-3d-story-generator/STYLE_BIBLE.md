@@ -298,6 +298,14 @@ contact point on the partner (palm-to-palm, shoulder top, chest surface, around 
 aims at it, and the stance distance is chosen so a rigid arm can land there. If the palm or forearm
 would still end inside the partner's body box, the arm eases back toward a relaxed hang until it is clear.
 
+**Fights.** A fight is a chain of readable moves, one per sentence or moment. Each move is shot
+in profile (side_tracking / medium_two) with a low-angle or over-the-shoulder insert. The planner
+places the fighters at the distance where the move lands: grab 1.6, strike 1.85, kick 1.95,
+standoff 4.6. It times the wind-up so the blow lands on the "hit" word, then adds the victim's
+recoil and knockback, an impact burst, a short camera shake and foley on that frame. Use the
+taught-move echo: if a mentor teaches "fall, dodge, watch their feet", stage those same moves in the
+lesson and again in the climax.
+
 ### 4.5b Staging: every sentence shows what it says
 
 `scripts/scene_director.py` splits beats into per-sentence moments and stages each one from its

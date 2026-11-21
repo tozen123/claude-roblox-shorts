@@ -163,6 +163,10 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				L = at(d - 0.56 * sc, 0.32, 1.62);
 				R = at(d - 0.56 * sc, -0.32, 1.62);
 				break;
+			case 'arm': // grabbing the partner's arm/wrist: palm in front of the arm on the same side
+				L = at(d - 0.55 * sc, 0.78, 1.5);
+				R = at(d - 0.55 * sc, -0.78, 1.5);
+				break;
 			case 'back': // arms around the partner, hands wrapping outside their arms
 				L = at(d + 0.05, 1.42, 1.78);
 				R = at(d + 0.05, -1.42, 1.78);

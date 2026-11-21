@@ -82,10 +82,11 @@ class Planner:
     def anchor(self, beat: dict, token: str | None, default: float) -> float:
         if not token:
             return default
-        t = clean(token)
-        for w in self.words[beat["first_word"]: beat["first_word"] + beat["word_count"]]:
-            if clean(w["text"]).startswith(t):
-                return w["start"]
+        toks = [clean(x) for x in token.split() if clean(x)]  # a word or a phrase
+        ws = self.words[beat["first_word"]: beat["first_word"] + beat["word_count"]]
+        for k in range(len(ws) - len(toks) + 1):
+            if toks and all(clean(ws[k + j]["text"]).startswith(toks[j]) for j in range(len(toks))):
+                return ws[k]["start"]
         return default
 
     # ------------------------------------------------------------ blocking
@@ -158,7 +159,7 @@ class Planner:
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "propFrom", "propUntil"):
+            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
             if mv in ("drop_in", "sky_drop"):
@@ -250,9 +251,12 @@ class Planner:
             p = lerp3(a["pos"], a.get("to", a["pos"]), frac)
             sc = float(a.get("scale") or 1.0)
             y = p[1] + (-0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0) - (1 - sc) * 2.4
-            if preset == "tight_face" or len(mains) == 1:
+            spread = max(abs(m["pos"][0] - mains[0]["pos"][0]) for m in mains)
+            if preset == "tight_face" or len(mains) == 1 or spread > 3.2:  # far apart (standoff): a 9:16 frame holds one hero
                 cam["focus"] = [p[0], round(y, 3), p[2]]
                 cam["yaw"] = round(max(-1.1, min(1.1, a["rotY"] * 0.85)), 3) if abs(a["rotY"]) < 2 else round(a["rotY"], 3)
+                if spread > 3.2 and abs(a["rotY"]) < 2:
+                    cam["yaw"] = round(0.45 * (1 if a["rotY"] > 0 else -1), 3)  # 3/4 front: never orbit into the opponent
             else:
                 cam["focus"] = [focus[0], round(y, 3), focus[2]]
             if a["anim"] == "lie":
@@ -307,6 +311,16 @@ class Planner:
             env, lighting = v["env"], v["lighting"]
             self.cur_env = env
             sky = {"body": v.get("sky_body", "moon" if lighting == "night" else "sun"), "emotion": v["sky"]}
+            it = v.get("interaction")
+            if isinstance(it, dict):  # authored timing: "on" = the word the action starts on, "hit" = the impact word
+                it = v["interaction"] = dict(it)
+                if it.get("on") and "_t" not in it:
+                    it["_t"] = self.anchor(tb, it["on"], bs + 0.15)
+                if it.get("hit") and "_hit" not in it:
+                    it["_hit"] = self.anchor(tb, it["hit"], be - 0.4)
+                if it.get("type") in C.FIGHTS and not v.get("cameras"):
+                    v["cameras"] = (["low_angle_hero", "over_the_shoulder", "medium_two"] if it["type"] == "standoff"
+                                    else ["side_tracking", "medium_two", "low_angle_hero", "over_the_shoulder"])
             actors, focus = self.block(v, env, bs, be)
             n_main = len(v.get("actors", []))
 
@@ -560,6 +574,9 @@ class Planner:
         poses, eye contact, hand CONTACT points (solved in the renderer so hands meet instead of
         sinking into bodies) and a timed prop hand-off. The pair keeps its centre."""
         it = v.get("interaction")
+        if it and it.get("type") in C.FIGHTS:
+            self.stage_fight(v, it, out, bs, be)
+            return
         if not it or it.get("type") not in self.INTERACTIONS:
             return
         A = next((a for a in out if a["id"] == it.get("a")), None)
@@ -610,6 +627,153 @@ class Planner:
         if it["type"] == "push":
             B["expression"] = "shocked"
         A["_pair"] = B["_pair"] = True
+
+    def stage_fight(self, v: dict, it: dict, out: list[dict], bs: float, be: float) -> None:
+        """Choreographed combat between two (or three) characters, in profile so the action reads:
+        exact distances so fists land on bodies (not inside them), one-shot anims timed to the impact,
+        knockback, impact FX + camera shake + foley on the hit frame.
+          grab       A grabs B's arm (hand contact on the arm)
+          strike/kick A hits B: B recoils and is knocked back
+          dodge      A swings, B ducks under it
+          roll_under B lunges, A rolls past underneath
+          misdirect  A swings at B, B ducks, the blow lands on C (B's own ally)
+          sidestep   A lunges, B steps aside and A stumbles past
+          charge     A runs in from far and strikes B on the "hit" word (B's held prop breaks)
+          standoff   A and B square up at distance, fighting stances"""
+        kind = it["type"]
+        get = lambda i: next((a for a in out if a["id"] == i), None)  # noqa: E731
+        A, B, Cc = get(it.get("a")), get(it.get("b")), get(it.get("c")) if it.get("c") else None
+        if not A or not B or A is B:
+            return
+        if kind == "misdirect" and not Cc:
+            kind = "dodge"  # no third body to take the blow: B simply ducks it
+        t0 = float(it.get("_t", bs + 0.15))
+        imp = float(it.get("_hit", t0 + (1.3 if kind == "charge" else 0.45)))
+        imp = max(imp, bs + 0.55, t0 + (0.7 if kind == "charge" else 0.3))  # the wind-up must fit inside the shot
+        cx = (A["pos"][0] + B["pos"][0]) / 2
+        z = (A["pos"][2] + B["pos"][2]) / 2
+        sg = 1 if A["pos"][0] <= B["pos"][0] else -1  # direction A -> B along x
+        for X in (A, B, Cc):
+            if X:
+                X.pop("to", None)
+                X.pop("path", None)
+                X["_pair"] = True
+
+        def put(X, x, dz=0.0):
+            X["pos"] = [round(x, 3), X["pos"][1], round(z + dz, 3)]
+
+        def face(X, toward):
+            X["rotY"] = round(1.45 * (1 if toward > X["pos"][0] else -1), 3)
+
+        def seq(X, *steps):
+            X["anim"], X["animStart"] = steps[0][1], round(steps[0][0], 3)
+            if len(steps) > 1:
+                X["animTimeline"] = sorted(({"t": round(tt, 3), "anim": an} for tt, an in steps), key=lambda e: e["t"])
+
+        def slide(X, dx, dz, t_a, t_b, ease="out"):
+            q = X["pos"]
+            X["path"] = {"from": list(q), "to": [round(q[0] + dx, 3), q[1], round(q[2] + dz, 3)],
+                         "start": round(t_a, 3), "end": round(t_b, 3), "ease": ease}
+
+        def hit_fx(victim, big=False):
+            fx = v.setdefault("fx", [])
+            v["fx"] = fx = list(fx)
+            fx.append({"type": "burst", "arg": victim["id"], "_t": imp, "_dur": 0.5})
+            fx.append({"type": "shake", "_t": imp, "_dur": 0.4 if big else 0.25})
+            if big:
+                fx.append({"type": "shockwave", "arg": victim["id"], "_t": imp, "_dur": 0.7})
+            self.sfx.append({"file": "punch.wav" if not big else "impact.wav", "t": round(imp, 3),
+                             "volume": SFX_VOL["punch" if not big else "impact"]})
+            victim["exprTimeline"] = [{"t": round(imp, 3), "e": "shocked"}]
+
+        def whoosh(t):
+            self.sfx.append({"file": "whoosh.wav", "t": round(t, 3), "volume": SFX_VOL["whoosh"]})
+
+        if kind == "grab":
+            d = 1.6
+            put(A, cx - sg * d / 2), put(B, cx + sg * d / 2)
+            face(A, B["pos"][0]), face(B, A["pos"][0])
+            seq(A, (t0, "grab"))
+            if B["anim"] in ("idle", "run", "walk"):
+                seq(B, (bs, "stance"))
+            A["reach"] = {"to": B["id"], "point": "arm", "hand": "R"}
+            whoosh(t0)
+        elif kind in ("strike", "kick"):
+            d = 1.85 if kind == "strike" else 1.95
+            put(A, cx - sg * d / 2), put(B, cx + sg * d / 2)
+            face(A, B["pos"][0]), face(B, A["pos"][0])
+            seq(A, (bs, "stance"), (imp - 0.3, "strike" if kind == "strike" else "kick"))
+            seq(B, (bs, "stance"), (imp, "hit"))
+            slide(B, sg * 1.3, 0, imp, imp + 0.35)
+            hit_fx(B)
+        elif kind == "dodge":
+            d = 1.8
+            put(A, cx - sg * d / 2), put(B, cx + sg * d / 2)
+            face(A, B["pos"][0]), face(B, A["pos"][0])
+            seq(A, (bs, "stance"), (imp - 0.3, "strike"))
+            seq(B, (bs, "stance"), (imp - 0.12, "duck"))
+            whoosh(imp - 0.05)
+        elif kind == "roll_under":
+            # A rolls past B's lunge, in front of B (towards the camera), and ends up behind him
+            put(B, cx + sg * 0.6, -0.3)
+            put(A, cx - sg * 2.6, 0.9)
+            face(B, A["pos"][0])
+            A["rotY"] = round(sg * math.pi / 2, 3)
+            seq(B, (bs, "stance"), (t0, "lunge"))
+            seq(A, (bs, "stance"), (t0 + 0.12, "roll"), (t0 + 1.0, "stance"))
+            slide(A, sg * 4.6, 0, t0 + 0.12, t0 + 0.95, "inout")
+            whoosh(t0 + 0.12)
+        elif kind == "misdirect" and Cc:
+            # A and C close in on B from both sides; B ducks; A's swing lands on C
+            put(B, cx, 0.2)
+            put(A, cx - sg * 2.0)
+            put(Cc, cx + sg * 2.0)
+            face(A, cx), face(Cc, cx), face(B, A["pos"][0])
+            seq(A, (bs, "stance"), (imp - 0.3, "strike"))
+            seq(Cc, (bs, "stance"), (imp - 0.45, "lunge"), (imp, "fall"))
+            seq(B, (bs, "stance"), (imp - 0.2, "duck"))
+            slide(A, sg * 0.45, 0, imp - 0.3, imp, "in")
+            slide(Cc, -sg * 0.35, 0, imp - 0.45, imp, "in")
+            slide(B, 0, 1.4, imp - 0.2, imp + 0.2)  # ducks out towards the camera
+            hit_fx(Cc)
+            Cc["exprTimeline"] = [{"t": round(imp, 3), "e": "shocked"}]
+        elif kind == "sidestep":
+            d = 2.4
+            put(A, cx - sg * d / 2), put(B, cx + sg * d / 2)
+            face(A, B["pos"][0]), face(B, A["pos"][0])
+            seq(A, (bs, "stance"), (imp - 0.25, "lunge"))
+            seq(B, (bs, "stance"))
+            slide(A, sg * 1.6, -0.2, imp - 0.25, imp + 0.35)
+            slide(B, sg * 0.3, 1.5, imp - 0.12, imp + 0.12)  # B steps out of the line
+            whoosh(imp - 0.1)
+        elif kind == "charge":
+            # A sprints in from far and strikes B exactly on the impact word
+            put(B, cx + sg * 1.2)
+            face(B, cx - sg * 10)
+            end_x = B["pos"][0] - sg * 1.85
+            A["pos"] = [round(end_x - sg * 8.5, 3), A["pos"][1], round(z, 3)]
+            face(A, B["pos"][0])
+            run_end = max(t0 + 0.4, imp - 0.3)
+            A["path"] = {"from": list(A["pos"]), "to": [round(end_x, 3), A["pos"][1], round(z, 3)],
+                         "start": round(t0, 3), "end": round(run_end, 3), "ease": "in"}
+            A["to"] = [round(end_x, 3), A["pos"][1], round(z, 3)]
+            seq(A, (bs, "stance"), (t0, "run"), (run_end, "strike"))
+            seq(B, (bs, "stance"), (imp, "hit"))
+            slide(B, sg * 1.1, 0, imp, imp + 0.35)
+            if B.get("prop", "none") != "none":
+                B["propUntil"] = round(imp, 3)
+                v["fx"] = list(v.get("fx", [])) + [{"type": "explosion", "arg": B["id"], "_t": imp, "_dur": 1.0}]
+            hit_fx(B, big=True)
+        elif kind == "standoff":
+            d = 4.6
+            put(A, cx - sg * d / 2), put(B, cx + sg * d / 2)
+            face(A, B["pos"][0]), face(B, A["pos"][0])
+            for X in (A, B):
+                if X["anim"] in ("idle", "walk", "run"):
+                    seq(X, (bs, "stance"))
+        A["lookAt"], B["lookAt"] = B["id"], A["id"]
+        if Cc:
+            Cc["lookAt"] = B["id"]
 
     # ---------------- walkable space: characters never walk through walls / furniture
     # bounds (x0, x1, z0, z1) in set coordinates; obstacles = rectangles (x0, z0, x1, z1)

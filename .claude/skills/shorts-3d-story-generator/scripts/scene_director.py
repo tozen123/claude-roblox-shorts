@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import re
+FIGHT_KINDS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sidestep", "charge", "standoff")  # = pipeline_common.FIGHTS
 
 MIN_MOMENT = 0.8        # seconds; shorter auto moments merge with a neighbour
 PERSISTENT_FX = {"rain", "lightning", "aura"}  # weather/auras span every moment of the beat
@@ -30,9 +31,11 @@ def clean(w: str) -> str:
 def _find(words: list[dict], token: str | None, lo: int = 0) -> int | None:
     if not token:
         return None
-    t = clean(token.split()[0])  # the trigger is a single word; extra words are ignored
-    for k in range(lo, len(words)):
-        if t and clean(words[k]["text"]).startswith(t):
+    toks = [clean(x) for x in token.split() if clean(x)]  # a word or a phrase ("Their leader")
+    if not toks:
+        return None
+    for k in range(lo, len(words) - len(toks) + 1):
+        if all(clean(words[k + j]["text"]).startswith(toks[j]) for j in range(len(toks))):
             return k
     return None
 
@@ -293,6 +296,14 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
         INTER = [("fly_together", r"\b(flew|fly|flying) (together|with)\b|\bthey flew\b|\bflew (up )?(to|over) .* (together|with)"),
                  ("hug", r"\bhug(s|ged|ging)?\b|\bembrac\w*"),
                  ("hold_hands", r"\b(held|hold|holding|took|grabbed) (his|her|their|my|each other's|both) hands?\b|\bheld hands\b|\bholding hands\b"),
+                 ("grab", r"\bgrab(bed|s)? (my|his|her|their|\w+'s) (arm|wrist|hand|shoulder|collar)\b"),
+                 ("roll_under", r"\b(rolled|slid|ducked|dove) under\b"),
+                 ("misdirect", r"\bhit (his|her|their) (own )?(friend|partner|buddy|teammate|ally)s? instead\b"),
+                 ("sidestep", r"\bstepped (left|right|aside)\b|\bside-?stepped\b"),
+                 ("kick", r"\bkick(ed|s)?\b"),
+                 ("strike", r"\b(punched|struck|smacked|slugged|decked)\b"),
+                 ("dodge", r"\bdodg(ed|es)\b"),
+                 ("standoff", r"\b(squared up|stared (me|him|her|them) down|faced off)\b"),
                  ("give", r"\b(gave|gives|handed|hands|passed|offered)\b"),
                  ("high_five", r"high[- ]?fiv\w*|fist[- ]bump"),
                  ("push", r"\b(push|shov)\w*"),
@@ -312,7 +323,8 @@ def infer(text: str, W: list[dict], sv: dict, story: dict, prev_subject: str | N
                 if kind == "give":
                     spec["prop"] = "cup" if re.search(r"chocolate|cocoa|coffee|\btea\b|cups?|mugs?|soda|drinks?", low) else "jar" if "jar" in low else "cup"
                 sv["interaction"] = spec
-                cams[:0] = ["medium_two", "over_the_shoulder"] if kind not in ("walk_together", "fly_together") else ["side_tracking", "wide_establishing"]
+                cams[:0] = (["side_tracking", "medium_two", "low_angle_hero"] if kind in FIGHT_KINDS
+                            else ["medium_two", "over_the_shoulder"] if kind not in ("walk_together", "fly_together") else ["side_tracking", "wide_establishing"])
                 act.setdefault(subj, {})["anim"] = "_interaction"
                 break
     # carrying / holding a drink etc. (the ritual objects should be SEEN)

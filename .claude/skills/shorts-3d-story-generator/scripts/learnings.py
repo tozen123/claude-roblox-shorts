@@ -52,6 +52,7 @@ CURATED = [
     "Rerunning Stage 3 is free: the ElevenLabs take is cached in <workdir>/.voice_cache.",
     "Do not force every place into a template: design a custom set in story_draft \"sets\" (scene kit: pieces + primitives/groups) for places the script names, with stage/bounds; preview it with set_preview.py before Stage 3.",
     "Sets must be physically plausible: objects on the ground or on a support (no water tower on a roof), flat water, walls bounding the walkable area; characters are clamped to bounds and kept out of solid footprints.",
+    "Fights: one fight interaction per sentence/moment (grab, roll_under, misdirect, sidestep, charge with \"hit\": the impact word); stage taught moves twice (lesson + climax). Never leave a fight beat as two idle actors or an empty shot.",
     "Touch is solved, not posed: interactions carry hand contact points; never stage two bodies closer than ~2.2 side by side (R6 width with arms ~2.1) or hands/arms clip.",
 ]
 
