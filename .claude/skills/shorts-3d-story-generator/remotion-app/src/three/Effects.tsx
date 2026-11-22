@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo} from 'react';
+import {Bubbles, Tsunami, WaterOrb, WaterStream} from './Water';
 import * as THREE from 'three';
 import type {Actor, Fx, Vec3} from '../types/storyboard';
 import {Arcs, Beam, Explosion, Fire, IceBurst, Portal} from './Elemental';
@@ -445,6 +446,14 @@ export const Effects: React.FC<{
 					return <PortalFx key={i} {...p} />;
 				case 'explosion':
 					return <ExplosionFx key={i} {...p} />;
+				case 'water_orb':
+					return <WaterOrb key={i} {...p} />;
+				case 'water_stream':
+					return <WaterStream key={i} {...p} />;
+				case 'tsunami':
+					return <Tsunami key={i} {...p} />;
+				case 'bubbles':
+					return <Bubbles key={i} {...p} />;
 			}
 			return null;
 		})}

@@ -105,16 +105,20 @@ export const Short: React.FC<Storyboard> = (sb) => {
 		fov: (baseCam.fov * sh.fovMul) / (thumb ? thumb.punch : 1),
 	};
 	// thumbnail: re-aim on the chosen subject's face and dolly in so it reads at phone size
-	const aimed = thumb?.aim ? shot.actors.find((x) => x.id === thumb.aim) : undefined;
+	// aim = one id, or "a+b" to frame a pair (their midpoint)
+	const aimIds = thumb?.aim ? thumb.aim.split('+') : [];
+	const aimedAll = aimIds.map((id) => shot.actors.find((x) => x.id === id)).filter(Boolean) as typeof shot.actors;
+	const aimed = aimedAll[0];
 	if (thumb && aimed) {
-		const ap = actorPos(aimed, t, p);
+		const pts = aimedAll.map((x) => actorPos(x, t, p));
+		const ap: Vec3 = [pts.reduce((s0, q) => s0 + q[0], 0) / pts.length, pts.reduce((s0, q) => s0 + q[1], 0) / pts.length, pts.reduce((s0, q) => s0 + q[2], 0) / pts.length];
 		// action poses lean / lunge forward: aim a little ahead along the facing direction
-		const lead = 0.55 * (aimed.scale ?? 1);
+		const lead = aimedAll.length > 1 ? 0 : 0.55 * (aimed.scale ?? 1);
 		const tgt: Vec3 = [ap[0] + Math.sin(aimed.rotY) * lead, ap[1] + floorY + 2.0 * (aimed.scale ?? 1), ap[2] + Math.cos(aimed.rotY) * lead];
 		const d = [cam.pos[0] - tgt[0], cam.pos[1] - tgt[1], cam.pos[2] - tgt[2]];
 		const len = Math.hypot(d[0], d[1], d[2]) || 1;
 		const k = Math.min(1, thumb.dist / len);
-		cam = {...cam, pos: [tgt[0] + d[0] * k, tgt[1] + d[1] * k, tgt[2] + d[2] * k] as Vec3, look: [tgt[0], tgt[1] + 0.45, tgt[2]] as Vec3}; // face sits below the hook text
+		cam = {...cam, pos: [tgt[0] + d[0] * k, tgt[1] + d[1] * k, tgt[2] + d[2] * k] as Vec3, look: [tgt[0], tgt[1] + 0.8, tgt[2]] as Vec3}; // faces sit below the hook text
 	}
 	const P = PALETTES[shot.lighting];
 	const atmos = custom

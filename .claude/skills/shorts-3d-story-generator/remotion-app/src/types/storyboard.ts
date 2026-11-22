@@ -121,6 +121,10 @@ export const FX_TYPES = [
 	'beam',
 	'portal',
 	'explosion',
+	'water_orb',
+	'water_stream',
+	'tsunami',
+	'bubbles',
 ] as const;
 export const HAND_FX = ['fire', 'ice', 'zap', 'glow'] as const;
 export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder', 'stairs', 'door', 'bus', 'bike', 'ball',
@@ -164,7 +168,7 @@ export const actorSchema = z.object({
 	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
 	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
 	propFrom: z.number().optional(),
 	propUntil: z.number().optional(),
@@ -212,6 +216,8 @@ export const propSchema = z.object({
 	scale: z.number().default(1),
 	/** fire on this prop from this absolute time */
 	burnAt: z.number().optional(),
+	/** cosy heat: a fire-glow, a flickering flame tail and rising steam (a Fire Town dog) */
+	warm: z.boolean().optional(),
 });
 
 export const fxSchema = z.object({

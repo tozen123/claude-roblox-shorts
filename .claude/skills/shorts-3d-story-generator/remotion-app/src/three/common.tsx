@@ -141,7 +141,9 @@ export const Box: React.FC<BoxProps> = ({
 	tile,
 }) => {
 	const T = tile ?? (texture ? TILE[texture] ?? 2.5 : 1);
-	const map = texture ? surfaceTexture(texture, color, Math.max(size[0], size[2]) / T, size[1] / T) : null;
+	// flat slabs (floors, causeways) tile across their top face; walls / blocks across their side
+	const flat = size[1] < Math.min(size[0], size[2]) * 0.25;
+	const map = texture ? surfaceTexture(texture, color, (flat ? size[0] : Math.max(size[0], size[2])) / T, (flat ? size[2] : size[1]) / T) : null;
 	return (
 	<mesh
 		geometry={roundedBox(size[0], size[1], size[2], r)}

@@ -194,6 +194,7 @@ def compose(still: Path, text: str, highlight: str | None, out_v: Path, out_h: P
     base = ImageEnhance.Color(base).enhance(1.08)
     words = text.upper().split()
     hl = {highlight.upper()} if highlight else {max(words, key=lambda w: (any(ch.isdigit() for ch in w), len(w)))}
+    hl = {h.strip("?!.,") for h in hl}  # compared without punctuation
     # vertical cover: top gradient so the text pops, slightly tilted hook text
     v = base.convert("RGBA")
     grad = Image.new("L", (1, 1920))
@@ -237,6 +238,8 @@ def main() -> int:
     ap.add_argument("--text", help="hook text (2-4 words)")
     ap.add_argument("--highlight", help="word to colour")
     ap.add_argument("--top", type=int, default=6, help="candidates to render and compare")
+    ap.add_argument("--aim", help="actor id, or 'a+b' to frame a pair")
+    ap.add_argument("--no-aim", action="store_true", help="keep the shot's own framing (e.g. a two-shot face-off) instead of zooming onto one subject")
     a = ap.parse_args()
     wd = a.workdir.resolve()
     import preview_lib as P
@@ -249,8 +252,11 @@ def main() -> int:
 
     at = a.at if a.at is not None else cfg.get("at")
     cands = candidates(props, story)
+    no_aim = a.no_aim or cfg.get("aim", "") is None
+
     def tprops(c: dict) -> dict:
-        return {**props, "thumbnail": {"punch": 1.12, "grade": 1, "dist": 7.2, **({"aim": c["aim"]} if c.get("aim") else {})}}
+        aim = None if no_aim else (a.aim or c.get("aim"))
+        return {**props, "thumbnail": {"punch": 1.12, "grade": 1, "dist": 7.2, **({"aim": aim} if aim else {})}}
     work = wd / "logs" / "thumbnail"
     if at is None:
         top = diverse_top(cands, a.top)

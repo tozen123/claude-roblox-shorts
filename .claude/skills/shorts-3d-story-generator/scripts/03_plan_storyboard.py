@@ -31,10 +31,11 @@ HOOK_MAX_SHOT = 1.7
 MAX_SHOT = 2.8
 MIN_SHOT = 0.75
 INDOOR = {"classroom", "museum", "stage", "school_hallway", "bedroom", "underwater"}  # no shared sky
+ENTRANCES = {"enter_left", "enter_right", "drop_in", "sky_drop", "portal_in", "approach", "fall"}
 SPACING = 2.3  # an R6 body incl. arms is ~2.1 wide: side-by-side actors must not clip
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
 WHOOSH_CUT_VOL = 0.09  # soft cue on otherwise-silent cuts (was 0.16)
-SFX_VOL = {"fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.5, "thud": 0.5, "poof": 0.45, "boom": 0.5, "riser": 0.35,
+SFX_VOL = {"splash": 0.45, "wave": 0.55, "fire": 0.45, "ice": 0.5, "zap": 0.4, "punch": 0.5, "thud": 0.5, "poof": 0.45, "boom": 0.5, "riser": 0.35,
            "whoosh": 0.18, "magic_chime": 0.5, "pop": 0.4, "phone_buzz": 0.6, "text_ding": 0.5, "thunder": 0.75,
            "crowd_cheer": 0.45, "sad_sting": 0.5, "impact": 0.6, "heartbeat": 0.6}
 BGM_OPEN, BGM_DUCKED = 0.5, 0.2
@@ -72,6 +73,9 @@ class Planner:
         self.rain_spans: list[list[float]] = []
         self.prev_cam = None
         self.cur_env = ""
+        # continuity: where each principal actor ended the previous moment (never replay an entrance)
+        self.cont: dict[str, dict] = {}
+        self.replays_dropped: list[str] = []
 
 
     # ------------------------------------------------------------ helpers
@@ -116,6 +120,16 @@ class Planner:
                 rot = -0.12 * (i - (n - 1) / 2)
             to = list(a["to"]) if "to" in a else None
             mv = a.get("move")
+            prev = self.cont.get(a["id"])
+            if mv in ENTRANCES and prev and prev["env"] == env and abs(prev["t"] - bs) < 0.8:
+                # already arrived in the previous moment of this set (e.g. a beat split per sentence):
+                # carry on from where they are instead of entering a second time
+                self.replays_dropped.append(f"{a['id']} {mv} @ {bs:.2f}s")
+                mv = None
+                if "pos" not in a:
+                    pos = list(prev["end"])
+                if anim in ("run", "walk"):
+                    anim = "idle"
             if mv == "enter_left":
                 to, pos, rot = pos, [pos[0] - 7, pos[1], pos[2]], 1.25
             elif mv == "enter_right":
@@ -163,7 +177,7 @@ class Planner:
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil"):
+            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
             if mv in ("drop_in", "sky_drop"):
@@ -229,7 +243,46 @@ class Planner:
             if tags and self.show_tags:
                 c["tag"] = {"text": str(tags[j % len(tags)] if isinstance(tags, list) else r.randint(120, 9800)), "color": "#7CF9FF", "size": 0.8}
             out.append(c)
+        self.cont = {a["id"]: {"env": env, "t": be, "end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"])}
+                     for a in out if not a.get("extra")}
+        out.extend(self.armies(v, bs, be))
         return out, focus
+
+    def armies(self, v: dict, bs: float, be: float) -> list[dict]:
+        """Massed ranks for battles: "armies": [{"char": "fire_guard", "side": "left", "count": 24,
+        "x": [4.4, 10], "z": [1, -26], "march": true, "handFx": "fire"}]. Soldiers stand in a loose
+        grid on their side, face the other side, optionally march in from behind and then hold a
+        fighting stance (staggered so the ranks never move in lockstep)."""
+        out = []
+        for k, ar in enumerate(v.get("armies") or []):
+            self.ensure_char(ar["char"])
+            side = -1 if ar.get("side", "left") == "left" else 1
+            n = int(ar.get("count", 20))
+            xs = ar.get("x", [4.4, 10.0])
+            zs = ar.get("z", [1.0, -26.0])
+            cols = max(1, int(ar.get("cols", 3)))
+            rows = max(1, (n + cols - 1) // cols)
+            r = random.Random(97 + k * 31 + n)
+            for i in range(n):
+                cx, rz = i % cols, i // cols
+                x = side * (xs[0] + (xs[1] - xs[0]) * (cx / max(1, cols - 1))) + r.uniform(-0.25, 0.25)
+                z = zs[0] + (zs[1] - zs[0]) * (rz / max(1, rows - 1)) + r.uniform(-0.3, 0.3)
+                face = round(-side * math.pi / 2 + r.uniform(-0.15, 0.15), 3)  # look across the river
+                c = {"id": ar["char"], "pos": [round(x, 3), 0.0, round(z, 3)], "rotY": face, "anim": ar.get("anim", "stance"),
+                     "expression": ar.get("expression", "angry"), "prop": "none", "flip": False, "extra": True,
+                     "animStart": round(bs + r.uniform(0, 0.6), 3)}
+                if ar.get("handFx"):
+                    c["handFx"] = ar["handFx"]
+                if ar.get("march"):
+                    back = 4.5
+                    t0 = bs + r.uniform(0, 0.5)
+                    t1 = min(be, t0 + 1.8 + r.uniform(0, 0.5))
+                    c["path"] = {"from": [round(x + side * back, 3), 0.0, round(z, 3)], "to": list(c["pos"]),
+                                 "start": round(t0, 3), "end": round(t1, 3), "ease": "out"}
+                    c["anim"], c["animStart"] = "walk", round(t0, 3)
+                    c["animTimeline"] = [{"t": round(t0, 3), "anim": "walk"}, {"t": round(t1, 3), "anim": ar.get("anim", "stance")}]
+                out.append(c)
+        return out
 
     # ------------------------------------------------------------ camera
     def pick_camera(self, pool: list[str], k: int, n_main: int, n_total: int, act: int) -> str:
@@ -382,6 +435,31 @@ class Planner:
                     if a:
                         a["handFx"] = "fire"
                     continue
+                if item["type"] in ("water_orb", "water_stream", "tsunami"):
+                    # water powers: from the caster to a character ("a>b") or to a point ("to_at": [x, z])
+                    src, _, dst = arg.partition(">")
+                    if item["type"] == "tsunami":
+                        item["from"] = floor(src)
+                        item["to"] = floor(dst) if dst and actor_of(dst) else None
+                    else:
+                        item["from"] = hand(src)
+                        item["to"] = chest(dst) if dst and actor_of(dst) else None
+                    if spec.get("to_at"):
+                        ta = spec["to_at"]
+                        item["to"] = [ta[0], 0.4, ta[-1]] if len(ta) == 2 else list(ta)
+                    if item["to"] is None:
+                        h = item["from"]
+                        ry = actor_of(src)["rotY"] if actor_of(src) else 0.0
+                        item["to"] = [round(h[0] + math.sin(ry) * 4, 3), 1.2, round(h[2] + math.cos(ry) * 4, 3)]
+                    dur = {"water_orb": 1.8, "tsunami": 2.4}.get(item["type"], spec.get("_dur", 2.2))
+                    item["end"] = round(min(item["start"] + dur, max(item["start"] + 0.8, be + 0.6)), 3)
+                    hit = {"water_orb": 0.65, "water_stream": 0.35, "tsunami": 0.0}[item["type"]]
+                    snd = "wave" if item["type"] == "tsunami" else "splash"
+                    self.sfx.append({"file": f"{snd}.wav", "t": round(item["start"] + hit, 3), "volume": SFX_VOL[snd]})
+                    if spec.get("color"):
+                        item["color"] = spec["color"]
+                    fx.append(item)
+                    continue
                 if item["type"] in ("fireball", "zap", "beam"):
                     src, _, dst = arg.partition(">")
                     if item["type"] == "beam":
@@ -416,7 +494,7 @@ class Planner:
                     src, _, dst = arg.partition(">")
                     item["from"], item["to"] = head(src), head(dst)
                     item["color"] = item.get("color", "#FFD23F")
-                elif item["type"] in ("sparkles", "confetti", "hearts", "burst", "aura", "smoke", "shockwave"):
+                elif item["type"] in ("sparkles", "confetti", "hearts", "burst", "aura", "smoke", "shockwave", "bubbles"):
                     item["from"] = head(arg) if arg else [focus[0], 2.2, focus[2]]
                     if item["type"] in ("confetti", "smoke", "shockwave"):
                         item["from"][1] = 0.0
@@ -856,7 +934,14 @@ class Planner:
                 a.pop("_exit", None)
                 continue
             wants = a.get("to") or (a.get("path") or {}).get("to")
-            if a.pop("_exit", False) and wants and not (x0 <= wants[0] <= x1) and z0 < -15:
+            leaving = a.pop("_exit", False)
+            if leaving and wants and not (z0 < -15 and not (x0 <= wants[0] <= x1)):
+                # walking off the set: only the start is kept on stage; the destination stays off-stage
+                a["pos"] = fix(a["pos"])
+                if a.get("path"):
+                    a["path"]["from"] = fix(a["path"]["from"])
+                continue
+            if leaving and wants and not (x0 <= wants[0] <= x1) and z0 < -15:
                 # corridor: walk away down it instead of into the lockers
                 q = a["pos"]
                 a["to"] = [q[0], q[1], max(z0 + 2, q[2] - 14)]
@@ -876,6 +961,24 @@ class Planner:
                     pth["from"] = [ff[0], f[1], ff[2]]
                 pth["to"] = fix(t_)
         mains = [a for a in out if not a.get("extra")]
+        MIN = 2.2  # an R6 body with arms is ~2.1 wide
+
+        def end_of(a):
+            return (a.get("path") or {}).get("to") or a.get("to")
+
+        def set_end(a, q):
+            if a.get("to"):
+                a["to"] = q
+            if a.get("path"):
+                a["path"]["to"] = q
+
+        def at_time(a, k):  # position at fraction k of the moment (path timing approximated)
+            e = end_of(a)
+            if not e:
+                return a["pos"]
+            f = (a.get("path") or {}).get("from", a["pos"])
+            return [f[0] + (e[0] - f[0]) * k, 0, f[2] + (e[2] - f[2]) * k]
+
         for i, a in enumerate(mains):
             for b in mains[i + 1:]:
                 if a.get("_pair") and b.get("_pair"):
@@ -883,11 +986,32 @@ class Planner:
                 dx = b["pos"][0] - a["pos"][0]
                 dz = b["pos"][2] - a["pos"][2]
                 dist = math.hypot(dx, dz)
-                if dist < 2.2:
-                    push = (2.2 - dist) / 2 + 0.01
+                if dist < MIN:
+                    push = (MIN - dist) / 2 + 0.01
                     sgn = 1 if dx >= 0 else -1
                     a["pos"] = fix([a["pos"][0] - sgn * push, a["pos"][1], a["pos"][2]])
                     b["pos"] = fix([b["pos"][0] + sgn * push, b["pos"][1], b["pos"][2]])
+                    if a.get("path"):
+                        a["path"]["from"] = list(a["pos"])
+                    if b.get("path"):
+                        b["path"]["from"] = list(b["pos"])
+                ea, eb = end_of(a), end_of(b)
+                if ea and eb:  # two walkers must not finish on top of each other
+                    ddx, ddz = eb[0] - ea[0], eb[2] - ea[2]
+                    d2 = math.hypot(ddx, ddz)
+                    if d2 < MIN:
+                        sgn = 1 if (ddx if abs(ddx) > 1e-3 else dx) >= 0 else -1
+                        set_end(b, [round(eb[0] + sgn * (MIN - d2 + 0.01), 3), eb[1], eb[2]])
+                # and must not pass through each other on the way: step b aside (toward camera)
+                worst = min(math.hypot(at_time(a, k / 8)[0] - at_time(b, k / 8)[0], at_time(a, k / 8)[2] - at_time(b, k / 8)[2]) for k in range(9))
+                if worst < 1.6 and (end_of(a) or end_of(b)):
+                    side = 1.7 - worst
+                    b["pos"] = [b["pos"][0], b["pos"][1], round(b["pos"][2] + side, 3)]
+                    if b.get("path"):
+                        b["path"]["from"] = [b["path"]["from"][0], b["path"]["from"][1], round(b["path"]["from"][2] + side, 3)]
+                    e = end_of(b)
+                    if e:
+                        set_end(b, [e[0], e[1], round(e[2] + side, 3)])
         for a in out:
             a.pop("_pair", None)
 
@@ -913,6 +1037,8 @@ class Planner:
                 burn = bs + 0.3
             if burn is not None:
                 item["burnAt"] = round(burn, 3)
+            if pr.get("warm"):
+                item["warm"] = True
             if pr["type"] == "crib" and near and (near.get("scale") or 1) < 0.8:
                 near["pos"] = [near["pos"][0], 0.85, near["pos"][2]]  # the baby stands in the crib
                 if "to" in near:
@@ -1155,8 +1281,12 @@ def main() -> int:
         return 2
     ts = C.load_json(wd / "timestamps.json")
     story_x, ts_x = scene_director.expand(story, ts)  # per-sentence moments + script-to-action staging
-    sb = Planner(story_x, ts_x).plan()
+    planner = Planner(story_x, ts_x)
+    sb = planner.plan()
     C.save_json(wd / "storyboard.json", sb)
+    if planner.replays_dropped:
+        print(f"[storyboard] continuity: kept {len(planner.replays_dropped)} repeated entrance(s) from replaying: "
+              + "; ".join(planner.replays_dropped[:4]))
     (wd / "storyboard_summary.md").write_text(summarize(sb), encoding="utf-8")
     shots = sb["shots"]
     lens = [s["end"] - s["start"] for s in shots]

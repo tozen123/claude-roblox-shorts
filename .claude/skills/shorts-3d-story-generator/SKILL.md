@@ -95,7 +95,7 @@ a web page does not count. After approval:
    - `thumbnail_candidates.jpg` (the moments it compared, the winner starred).
 
    Give the draft a hook for the thumbnail: `"thumbnail": {"text": "ZERO POWERS?", "highlight": "ZERO"}`.
-   Use 2–4 words of curiosity, not the title. Optional: `"at": <seconds>` and `"aim": "<actor id>"`.
+   Use 2–4 words of curiosity, not the title. Optional: `"at": <seconds>` and `"aim": "<actor id>"` (`"a+b"` frames a pair; `null` / `--no-aim` keeps the shot's own framing).
    This is packaging, so it needs no story re-approval.
    Re-run alone with `python "$S/07_thumbnail.py" --workdir <dir> [--at 88.7] [--text "..."]`.
 3. **Look** at `qa_frames/contact_sheet.jpg` and `thumbnail.png` / `thumbnail_candidates.jpg` yourself
@@ -164,6 +164,10 @@ negations ("I can't fly") are skipped:
   at night and in storms, and none in lonely moments. The hallway is a deep corridor, and the storm
   street opens onto a receding avenue.
 
+**Continuity:** an actor who already arrived in the previous moment of the same set never enters again (a
+beat's entrance is not replayed per sentence); QA checks "no replayed entrances". Put a movement on the
+sentence that names it (a moment `on` that word, with `pos`/`to`).
+
 Write the line literally ("Babies sneeze, and the curtains catch fire") and give each sentence the
 right cast. Override with `moments` when a sentence needs its own set or cast. `"auto": false` on a
 beat or moment turns inference off.
@@ -200,6 +204,9 @@ beat or moment turns inference off.
 "expressions": {"nervous_grin": {"base": "scared", "mouthCurve": 0.6, "teeth": 1, "motion": {"tremble": 0.5}}}
 ```
 
+- **The same person at another age:** give the grown-up (or disguised) version `"same_as": "<id>"`. In a
+  shot where that version is present, "I" (for the narrator) and the person's name resolve to it, so the
+  kid version does not pop into the adult scenes.
 - **Presets** (`characters.json`, plus your saved ones): kid_hero kid_girl best_friend bully nerd athlete
   grandpa grandma mom dad teacher baby hooded_villain superhero soldier student farmer winter_kid.
 - **Wardrobe** (`wardrobe.json`), every style is textured like a Roblox shirt/pants template with fabric

@@ -348,6 +348,34 @@ def sfx_fire() -> np.ndarray:
     return w + crack * np.exp(-t * 1.2)
 
 
+def sfx_splash() -> np.ndarray:
+    """Water splash: a wet slap, a spray of droplets and a short bubbling tail."""
+    n = int(1.0 * SR)
+    t = np.arange(n) / SR
+    slap = _bandpass(_noise(n, 71), 300, 3500) * np.exp(-t * 14)
+    spray = _bandpass(_noise(n, 72), 2500, 9000) * np.exp(-t * 5) * 0.6
+    bub = np.zeros(n)
+    r = np.random.default_rng(73)
+    for _ in range(14):
+        s0 = int(r.uniform(0.05, 0.7) * SR)
+        m = min(n - s0, int(0.04 * SR))
+        f0 = r.uniform(500, 1400)
+        tt = np.arange(m) / SR
+        bub[s0:s0 + m] += np.sin(2 * np.pi * (f0 + 9000 * tt) * tt) * np.exp(-tt * 70) * 0.35
+    return slap + spray + bub
+
+
+def sfx_wave() -> np.ndarray:
+    """Rolling wave: a swelling roar of water that crests and crashes."""
+    n = int(2.4 * SR)
+    t = np.arange(n) / SR
+    swell = np.sin(np.pi * np.minimum(1, t / 1.6)) ** 2
+    roar = _lowpass(_noise(n, 81), 900) * swell * 1.4
+    hiss = _bandpass(_noise(n, 82), 1500, 7000) * swell * 0.5
+    crash = _bandpass(_noise(n, 83), 200, 5000) * np.exp(-np.maximum(0, t - 1.5) * 4) * (t > 1.5) * 1.2
+    return roar + hiss + crash
+
+
 def sfx_ice() -> np.ndarray:
     """Ice forming: sharp cracks, glassy inharmonic ring, frosty hiss."""
     n = int(1.2 * SR)
@@ -418,6 +446,8 @@ ASSETS = {
     "riser.wav": (sfx_riser, 0.8),
     "fire.wav": (sfx_fire, 0.8),
     "ice.wav": (sfx_ice, 0.8),
+    "splash.wav": (sfx_splash, 0.75),
+    "wave.wav": (sfx_wave, 0.8),
     "zap.wav": (sfx_zap, 0.75),
     "punch.wav": (sfx_punch, 0.85),
     "thud.wav": (sfx_thud, 0.85),

@@ -2,7 +2,7 @@ import React from 'react';
 import type {SceneProp} from '../types/storyboard';
 import {Box} from './common';
 import {Fire, HandFx} from './Elemental';
-import {Car} from './Scenery';
+import {Car, Glow} from './Scenery';
 
 /** Story objects the script talks about (the car Mrs. Pell lifts, the curtains that catch fire...).
  * Placed by the planner on the floor (y = 0); `burnAt` sets them alight at that absolute time. */
@@ -173,6 +173,21 @@ const Prop: React.FC<{p: SceneProp; t: number}> = ({p, t}) => {
 					<Box size={[0.15, dog ? 0.25 : 0.2, 0.12]} color={dog ? '#8A5A36' : col} position={[0.7, 1.5, -0.18]} rotation={[0, 0, dog ? -0.4 : 0]} r={0.04} />
 					<Box size={[0.08, 0.08, 0.08]} color="#141414" position={[1.06, 1.2, 0.13]} r={0.03} />
 					<Box size={[0.08, 0.08, 0.08]} color="#141414" position={[1.06, 1.2, -0.13]} r={0.03} />
+					{p.warm ? (
+						<group>
+							<Fire position={[-0.95, 1.15, 0]} size={0.32} t={t} seed={4} light={false} />
+							<Glow position={[0, 0.9, 0]} color="#FF9A4D" size={2.6 + Math.sin(t * 5) * 0.15} opacity={0.55} />
+							{[0, 1, 2].map((k) => {
+								const ph = (t * 0.7 + k / 3) % 1;
+								return (
+									<mesh key={k} position={[Math.sin(t + k) * 0.2 - 0.2 + k * 0.3, 1.3 + ph * 1.1, 0]}>
+										<sphereGeometry args={[0.1 + ph * 0.12, 8, 6]} />
+										<meshBasicMaterial color="#FFFFFF" transparent opacity={0.35 * (1 - ph)} depthWrite={false} />
+									</mesh>
+								);
+							})}
+						</group>
+					) : null}
 				</group>
 			);
 			break;

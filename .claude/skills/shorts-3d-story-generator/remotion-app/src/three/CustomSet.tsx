@@ -203,7 +203,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 							<meshStandardMaterial color={col} roughness={0.12} metalness={0.25} emissive={col} emissiveIntensity={0.12} />
 						</mesh>
 					) : (
-						<Box size={[s[0], 0.06, s[2]]} color={col} position={[0, 0.03, 0]} r={0.02} cast={false} roughness={0.12} />
+						<Box size={[s[0], 0.06, s[2]]} color={col} position={[0, 0.03, 0]} r={0.02} cast={false} roughness={0.25} texture="water" tile={4} />
 					)}
 					<mesh position={[0, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]}>
 						<ringGeometry args={[0.4 + k * 2.5, 0.5 + k * 2.5, 36]} />

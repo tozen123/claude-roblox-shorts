@@ -182,13 +182,13 @@ FIGHTS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sideste
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
          "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen", "stance", "strike", "duck", "lunge"]
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
-      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion"]
+      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "none"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",
-       "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser"]
+       "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser", "splash", "wave"]
 HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald", "ponytail", "curly", "mohawk"]
 MOVES = ["stairs_up", "enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
 

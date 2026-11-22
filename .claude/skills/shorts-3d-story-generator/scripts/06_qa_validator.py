@@ -221,6 +221,40 @@ class QA:
         same = [shots[i]["id"] for i in range(1, len(shots)) if shots[i]["camera"]["preset"] == shots[i - 1]["camera"]["preset"]
                 and shots[i]["env"] == shots[i - 1]["env"]]
         self.check(g, "consecutive shots change camera preset", not same, "all distinct" if not same else f"repeats at {same[:6]}", "0 repeats")
+        # continuity: an actor who already arrived must not enter again in the next moment of the same set
+        replays = []
+        for i in range(1, len(shots)):
+            a0, a1 = shots[i - 1], shots[i]
+            if a0["env"] != a1["env"]:
+                continue
+            for x in a1["actors"]:
+                if x.get("extra") or not x.get("path"):
+                    continue
+                y = next((q for q in a0["actors"] if q["id"] == x["id"] and not q.get("extra") and q.get("path")), None)
+                if not y:
+                    continue
+                same_start = all(abs(x["path"]["from"][k] - y["path"]["from"][k]) < 0.5 for k in range(3))
+                moved = any(abs(x["path"]["from"][k] - x["path"]["to"][k]) > 1.0 for k in range(3))
+                if same_start and moved and abs(x["path"]["start"] - y["path"]["start"]) > 0.05:
+                    replays.append(f"{x['id']}@{a1['start']:.1f}s")
+        overlaps = []
+        for s in shots:
+            mains = [a for a in s["actors"] if not a.get("extra")]
+            pts = {}
+            for a in mains:
+                e = (a.get("path") or {}).get("to") or a.get("to") or a["pos"]
+                pts[a["id"]] = (a["pos"], e)
+            ids = list(pts)
+            for i in range(len(ids)):
+                for j in range(i + 1, len(ids)):
+                    (p0, e0), (p1, e1) = pts[ids[i]], pts[ids[j]]
+                    close = min(((p0[0] - p1[0]) ** 2 + (p0[2] - p1[2]) ** 2) ** 0.5, ((e0[0] - e1[0]) ** 2 + (e0[2] - e1[2]) ** 2) ** 0.5)
+                    # interacting pairs (touch / face-to-face) may stand closer than strangers
+                    hold = any(a.get("reach") or a.get("lookAt") in (ids[i], ids[j]) for a in mains if a["id"] in (ids[i], ids[j]))
+                    if close < (0.9 if hold else 1.6):
+                        overlaps.append(f"{ids[i]}+{ids[j]}@{s['start']:.1f}s")
+        self.check(g, "characters never overlap (bodies)", not overlaps, "none" if not overlaps else ", ".join(overlaps[:6]), "0 overlaps")
+        self.check(g, "no replayed entrances (continuity)", not replays, "none" if not replays else ", ".join(replays[:6]), "0 replays")
         missing = []
         for i, s in enumerate(shots):
             anim = bool(s["actors"]) or bool(s["fx"])

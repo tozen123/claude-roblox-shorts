@@ -1022,6 +1022,32 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 								</mesh>
 							</group>
 						) : null}
+						{i === 1 && prop === 'pan' ? (
+							<group position={[0, -1.02, 0.45]}>
+								<Box size={[0.08, 0.06, 0.5]} color="#2B2F38" position={[0, 0, -0.2]} r={0.02} />
+								<mesh position={[0, 0.02, 0.2]}>
+									<cylinderGeometry args={[0.36, 0.3, 0.1, 18]} />
+									<meshStandardMaterial color="#2B2F38" metalness={0.5} roughness={0.35} />
+								</mesh>
+								<mesh position={[0, 0.08, 0.2]} scale={[1 + Math.sin(t * 9) * 0.03, 1, 1 + Math.cos(t * 8) * 0.03]}>
+									<cylinderGeometry args={[0.2, 0.2, 0.03, 16]} />
+									<meshStandardMaterial color="#FFFFFF" roughness={0.6} />
+								</mesh>
+								<mesh position={[0.02, 0.11, 0.22]}>
+									<sphereGeometry args={[0.08, 12, 8]} />
+									<meshStandardMaterial color="#FFC21A" roughness={0.4} emissive="#FFB000" emissiveIntensity={0.2} />
+								</mesh>
+								{[0, 1, 2, 3].map((k) => {
+									const ph = (t * 0.9 + k / 4) % 1;
+									return (
+										<mesh key={k} position={[Math.sin(t * 2 + k) * 0.12, 0.2 + ph * 0.9, 0.2]}>
+											<sphereGeometry args={[0.05 + ph * 0.1, 8, 6]} />
+											<meshBasicMaterial color="#FFFFFF" transparent opacity={0.4 * (1 - ph)} depthWrite={false} />
+										</mesh>
+									);
+								})}
+							</group>
+						) : null}
 						{i === 1 && prop === 'treat' ? (
 							<group position={[0, -1.05, 0.14]}>
 								<Box size={[0.14, 0.34, 0.14]} color="#E9B872" r={0.03} position={[0, -0.05, 0]} />

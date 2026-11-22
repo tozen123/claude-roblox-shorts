@@ -133,6 +133,19 @@ def _subject(text: str, story: dict, actors: list[dict], prev: str | None) -> tu
     by_name: dict[str, list[str]] = {}
     for c in chars:
         by_name.setdefault(c["name"].lower(), []).append(c["id"])
+    # the same person at another age / in another role ("same_as": "<id>"): the version in the shot
+    # answers to that person's name and to "I" when it is the narrator
+    alias = {c["id"]: c["same_as"] for c in chars if c.get("same_as")}
+    for cid, orig in alias.items():
+        oname = next((c["name"].lower() for c in chars if c["id"] == orig), None)
+        if oname:
+            by_name.setdefault(oname, []).append(cid)
+
+    def in_shot(cid: str | None) -> str | None:
+        if cid and cid not in present:
+            alt = next((a for a, o in alias.items() if o == cid and a in present), None)
+            return alt or cid
+        return cid
     for nm, ids in by_name.items():
         m = re.search(rf"\b{re.escape(nm)}(s)?\b", low)
         if m:
@@ -140,7 +153,7 @@ def _subject(text: str, story: dict, actors: list[dict], prev: str | None) -> tu
             cands.append((m.start(), cid, bool(m.group(1))))
     m = re.search(r"\bi\b", low)
     if m:
-        cands.append((m.start(), story.get("narrator") or next((c["id"] for c in chars), None), False))
+        cands.append((m.start(), in_shot(story.get("narrator") or next((c["id"] for c in chars), None)), False))
     m = re.search(r"\b(he|she|they)\b", low)
     if m and prev:
         cands.append((m.start(), prev, False))
