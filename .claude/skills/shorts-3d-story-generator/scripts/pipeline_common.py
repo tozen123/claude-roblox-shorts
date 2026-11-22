@@ -34,6 +34,99 @@ CAPTION_STYLE = {"topPct": 0.72, "fontSize": 92, "maxWidthPct": 0.86}   # captio
 CAPTION_SAFE = {"top": 0.10, "bottom": 0.80, "left": 0.05, "right": 0.95}
 CAPTION_CHAR_W = 0.72       # Arial Black average advance / font-size (conservative)
 
+# ---------------- reusable assets (single source of truth: remotion-app/src/assets/*.json)
+ASSETS_DIR = SKILL_DIR / "remotion-app" / "src" / "assets"
+USER_DATA = Path(os.environ.get("SHORTS_LEARNINGS_DIR") or Path.home() / ".claude" / "skill-data" / "shorts-3d-story-generator")
+
+
+def _asset(name: str) -> dict:
+    return json.loads((ASSETS_DIR / name).read_text(encoding="utf-8"))
+
+
+FACES = _asset("faces.json")
+WARDROBE = _asset("wardrobe.json")
+CHAR_LIB = _asset("characters.json")
+FACE_PARAMS = [k for k in FACES["params"]]
+FACE_MOTION = [k for k in FACES["motion"]]
+FACE_STYLES = [k for k in FACES["styles"] if not k.startswith("_")]
+SHIRT_STYLES = list(WARDROBE["shirtStyles"])
+PANTS_STYLES = list(WARDROBE["pantsStyles"])
+ACCESSORIES = list(WARDROBE["accessories"])
+SURFACES = list(WARDROBE["surfaces"]["list"])
+USER_CHARS = USER_DATA / "characters.json"
+USER_EXPRS = USER_DATA / "expressions.json"
+
+
+def _user(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def character_presets() -> dict:
+    """Shipped presets + the user's saved characters (user wins)."""
+    return {**CHAR_LIB["presets"], **_user(USER_CHARS)}
+
+
+def user_expressions() -> dict:
+    return _user(USER_EXPRS)
+
+
+CHAR_DEFAULTS = {"shirtStyle": "tee", "pantsStyle": "slacks", "face": "classic", "accessories": [], "scale": 1}
+
+
+def resolve_character(c: dict) -> dict:
+    """A story character may name a reusable "preset" and override any field."""
+    base = {}
+    if c.get("preset"):
+        base = dict(character_presets().get(c["preset"], {}))
+        base.pop("role", None) if c.get("role") else None
+    out = {**CHAR_DEFAULTS, **base, **{k: v for k, v in c.items() if k != "preset"}}
+    out.setdefault("name", out.get("id", "?").title())
+    return out
+
+
+def validate_character(c: dict) -> list[str]:
+    errs = []
+    cid = c.get("id", "?")
+    if c.get("preset") and c["preset"] not in character_presets():
+        return [f"character {cid}: unknown preset {c['preset']!r} (python characters.py --list)"]
+    r = resolve_character(c)
+    for k in ("skin", "shirt", "pants", "hair", "hairStyle"):
+        if not r.get(k):
+            errs.append(f"character {cid}: needs {k} (or a preset)")
+    if r.get("hairStyle") and r["hairStyle"] not in HAIR:
+        errs.append(f"character {cid}: hairStyle must be one of {HAIR}")
+    if r["shirtStyle"] not in SHIRT_STYLES:
+        errs.append(f"character {cid}: shirtStyle {r['shirtStyle']!r} not in {SHIRT_STYLES}")
+    if r["pantsStyle"] not in PANTS_STYLES:
+        errs.append(f"character {cid}: pantsStyle {r['pantsStyle']!r} not in {PANTS_STYLES}")
+    if r["face"] not in FACE_STYLES:
+        errs.append(f"character {cid}: face {r['face']!r} not in {FACE_STYLES}")
+    bad = [a for a in r.get("accessories", []) if a not in ACCESSORIES]
+    if bad:
+        errs.append(f"character {cid}: accessories {bad} not in {ACCESSORIES}")
+    return errs
+
+
+def validate_expression(name: str, d: dict) -> list[str]:
+    errs = []
+    if d.get("base") and d["base"] not in EXPRESSIONS:
+        errs.append(f"expression {name}: base {d['base']!r} is not a built-in expression")
+    for k, v in d.items():
+        if k in ("base", "motion", "_doc"):
+            continue
+        if k not in FACE_PARAMS:
+            errs.append(f"expression {name}: unknown face param {k!r} (params: {FACE_PARAMS})")
+        elif not isinstance(v, (int, float)):
+            errs.append(f"expression {name}: {k} must be a number")
+    for k in (d.get("motion") or {}):
+        if k not in FACE_MOTION:
+            errs.append(f"expression {name}: unknown motion {k!r} (motion: {FACE_MOTION})")
+    return errs
+
+
 SET_KINDS = ("box cylinder cone sphere group house house_row tree_row lamp_row fence tree forest bush lamp bench "
              "wall road path water pond river pool water_tower bridge platform building car stall balloons bunting "
              "campfire tent rock mountain playground statue flag string_lights glow light grass sign").split()
@@ -76,7 +169,8 @@ ENVIRONMENTS = ["town_square", "suburban_street", "water_tower", "school_hallway
 DECOR = ["none", "halloween", "winter", "party", "spooky"]
 LIGHTINGS = ["day", "golden", "night", "storm"]
 CAMERAS = ["wide_establishing", "low_angle_hero", "over_the_shoulder", "tight_face", "vertigo_top_down", "side_tracking", "medium_two"]
-EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry"]
+EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry", "worried", "determined", "scared", "smug",
+               "laughing", "love", "confused", "sleepy", "embarrassed", "furious", "surprised"]  # = assets/faces.json
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 FIGHTS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sidestep", "charge", "standoff")
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
@@ -89,7 +183,7 @@ PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",
        "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser"]
-HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald"]
+HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald", "ponytail", "curly", "mohawk"]
 MOVES = ["stairs_up", "enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
 
 ACT_DEFAULTS = {

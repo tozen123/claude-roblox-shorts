@@ -46,7 +46,10 @@ def clean(w: str) -> str:
 def npc(i: int) -> dict:
     r = random.Random(1000 + i)
     return {"id": f"npc{i}", "name": f"Townsperson {i + 1}", "skin": r.choice(C.SKIN), "shirt": r.choice(C.SHIRT), "pants": r.choice(C.PANTS),
-            "hair": r.choice(C.HAIRC), "hairStyle": r.choice(["short", "long", "spiky", "bun", "cap"]), "scale": r.choice([0.92, 1.0, 1.0, 1.06])}
+            "hair": r.choice(C.HAIRC), "hairStyle": r.choice(["short", "long", "spiky", "bun", "cap", "ponytail", "curly"]), "scale": r.choice([0.92, 1.0, 1.0, 1.06]),
+            "shirt2": r.choice(C.SHIRT), "shirtStyle": r.choice(["tee", "graphic_tee", "hoodie", "zip_hoodie", "plaid", "stripes", "jacket", "sweater", "polo", "denim_jacket"]),
+            "shirtLogo": r.choice(["star", "bolt", "heart", "flame", "number:9"]), "pantsStyle": r.choice(["jeans", "jeans", "slacks", "cargo", "sweatpants", "shorts"]),
+            "face": r.choice(["classic", "classic", "chill", "cute", "anime"]), "accessories": [r.choice(["glasses", "headband", "backpack", "sunglasses"])] if r.random() < 0.2 else []}
 
 
 def lerp3(a, b, t):
@@ -58,7 +61,7 @@ class Planner:
         self.story, self.ts = story, ts
         self.words = ts["words"]
         self.duration = float(ts["duration"])
-        self.chars = {c["id"]: dict(c) for c in story["characters"]}
+        self.chars = {c["id"]: C.resolve_character(c) for c in story["characters"]}
         self.sets: dict = story.get("sets", {}) or {}
         self.npcs: dict[str, dict] = {}
         self.shots: list[dict] = []
@@ -1090,6 +1093,7 @@ class Planner:
             "captions": caps,
             "shots": self.shots,
             "sets": self.sets,
+            "expressions": {**C.user_expressions(), **(self.story.get("expressions") or {})},
         }
 
 

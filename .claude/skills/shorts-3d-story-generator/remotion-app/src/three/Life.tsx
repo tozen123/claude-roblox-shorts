@@ -18,12 +18,22 @@ const SKIN = ['#F2D3B1', '#E8B98F', '#C98E63', '#8D5A3B', '#FFE0C2', '#F6E7D8'];
 const SHIRT = ['#2F6FED', '#F25C9A', '#FFC83D', '#35C27B', '#8E5BEF', '#F2643D', '#27B5C9', '#E84855', '#6C7A89'];
 const PANTS = ['#2B2F3A', '#3A3F58', '#4A5568', '#5B4636', '#1F2937'];
 const HAIR = ['#3B2A20', '#1E1A17', '#C98B3A', '#8C3B1E', '#E8D08A', '#5A4636'];
-const STYLES: Character['hairStyle'][] = ['short', 'long', 'spiky', 'bun', 'cap', 'short', 'long'];
+const STYLES: Character['hairStyle'][] = ['short', 'long', 'spiky', 'bun', 'cap', 'short', 'long', 'ponytail', 'curly'];
+// extras wear the same textured wardrobe as the cast (src/assets/wardrobe.json)
+const TOPS = ['tee', 'graphic_tee', 'hoodie', 'zip_hoodie', 'plaid', 'stripes', 'jacket', 'sweater', 'polo', 'denim_jacket', 'floral', 'tee'];
+const BOTTOMS = ['jeans', 'jeans', 'slacks', 'cargo', 'sweatpants', 'shorts', 'ripped_jeans'];
+const LOGOS = ['star', 'bolt', 'heart', 'flame', 'number:8', 'number:21'];
+const FACE_LOOKS = ['classic', 'classic', 'chill', 'cute', 'anime'];
+const EXTRAS = ['glasses', 'sunglasses', 'headband', 'backpack', 'scarf', 'beard'];
 
 const person = (seed: number): Character => {
 	const r = seeded(seed * 7 + 3);
 	const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
-	return {id: `life${seed}`, name: 'extra', skin: pick(SKIN), shirt: pick(SHIRT), pants: pick(PANTS), hair: pick(HAIR), hairStyle: pick(STYLES), scale: 1};
+	const shirt = pick(SHIRT);
+	return {
+		id: `life${seed}`, name: 'extra', skin: pick(SKIN), shirt, shirt2: pick(SHIRT), pants: pick(PANTS), hair: pick(HAIR), hairStyle: pick(STYLES), scale: 1,
+		shirtStyle: pick(TOPS), shirtLogo: pick(LOGOS), pantsStyle: pick(BOTTOMS), face: pick(FACE_LOOKS), accessories: r() < 0.18 ? [pick(EXTRAS)] : [],
+	};
 };
 
 const A = (seed: number, anim: Anim, path: Path, extra: Partial<Agent> = {}): Agent => ({seed, anim, path, ...extra});

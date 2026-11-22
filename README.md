@@ -29,12 +29,6 @@ The pipeline has 7 stages:
 
 Nothing is voiced or rendered until you approve the story.
 
-Places are not limited to the built-in sets. A story can design its own sets (a lighthouse, a
-backyard pool, a kitchen) from a scene kit of building pieces and free shapes. Preview them for free
-before rendering with `scripts/set_preview.py --workdir shorts-output/<slug>`. Characters stay inside
-each set's walls and out of solid objects. Hugs, hand-holding and other touches stop at the other
-character's body.
-
 ## Requirements
 
 - [Claude Code](https://claude.com/claude-code)

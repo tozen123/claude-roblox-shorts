@@ -45,7 +45,7 @@ const Classroom: React.FC<P> = ({lighting, t}) => {
 	}, []);
 	return (
 		<group>
-			<Ground color="#B88A5A" size={100} />
+			<Ground color="#B88A5A" size={100} surface="dirt" />
 			<Box size={[40, 14, 0.5]} color={dark ? '#7C8094' : '#F3E6C9'} position={[0, 7, -16]} r={0.02} cast={false} />
 			<Box size={[40, 0.5, 40]} color={dark ? '#6A6E80' : '#FFFFFF'} position={[0, 14, 2]} r={0.02} cast={false} />
 			<Box size={[0.5, 14, 40]} color={dark ? '#7C8094' : '#F3E6C9'} position={[-13, 7, 2]} r={0.02} cast={false} />
@@ -97,7 +97,7 @@ const Beach: React.FC<P> = ({lighting, t}) => {
 	const sea = isDark(lighting) ? '#1D3F6E' : lighting === 'golden' ? '#3F8FB8' : '#2FA8D8';
 	return (
 		<group>
-			<Ground color={isDark(lighting) ? '#9C8F70' : '#F2DCA0'} />
+			<Ground color={isDark(lighting) ? '#9C8F70' : '#F2DCA0'} surface="sand" />
 			{/* the sea, with rolling wave lines */}
 			<mesh position={[0, 0.05, -40]} rotation={[-Math.PI / 2, 0, 0]}>
 				<planeGeometry args={[300, 70]} />
@@ -173,7 +173,7 @@ const Underwater: React.FC<P> = ({t}) => {
 	}, []);
 	return (
 		<group>
-			<Ground color="#D9C48E" />
+			<Ground color="#D9C48E" surface="sand" />
 			{Array.from({length: 7}, (_, i) => (
 				<Box key={i} size={[3 + (i % 3), 1.8, 2.6]} color="#7D8894" position={[-20 + i * 7, 0.6, -14 - (i % 2) * 6]} r={0.8} />
 			))}
@@ -227,7 +227,7 @@ const Forest: React.FC<P> = ({lighting, t}) => {
 	}, []);
 	return (
 		<group>
-			<Ground color={isDark(lighting) ? '#22402F' : '#4C8A3E'} />
+			<Ground color={isDark(lighting) ? '#22402F' : '#4C8A3E'} surface="grass" />
 			<GrassField lighting={lighting} seed={77} count={260} x={[-25, 25]} z={[-30, 15]} />
 			<Box size={[3.2, 0.06, 60]} color={isDark(lighting) ? '#4A4030' : '#9C7A50'} position={[0, 0.03, -20]} r={0.01} cast={false} />
 			{trees.map((tr, i) => (
@@ -296,7 +296,7 @@ const Museum: React.FC<P> = ({lighting, t}) => {
 	}, [dark]);
 	return (
 		<group>
-			<Ground color={dark ? '#30333D' : '#CFCAC0'} size={120} />
+			<Ground color={dark ? '#30333D' : '#CFCAC0'} size={120} surface="concrete" />
 			<Instanced items={floor} kind="box" roughness={0.25} />
 			<Box size={[60, 18, 0.6]} color={dark ? '#5A5E70' : '#EDE6D6'} position={[0, 9, -26]} r={0.02} cast={false} />
 			<pointLight position={[0, 12, -6]} color={dark ? '#BFD0FF' : '#FFF4D0'} intensity={dark ? 60 : 30} distance={40} decay={1.6} />
@@ -375,7 +375,7 @@ const FrozenLake: React.FC<P> = ({lighting}) => {
 	const dark = isDark(lighting);
 	return (
 		<group>
-			<Ground color={dark ? '#B8C6D8' : '#F4F8FC'} />
+			<Ground color={dark ? '#B8C6D8' : '#F4F8FC'} surface="snow" />
 			<mesh position={[0, 0.03, -6]} rotation={[-Math.PI / 2, 0, 0]}>
 				<circleGeometry args={[18, 48]} />
 				<meshStandardMaterial color={dark ? '#6F8FB8' : '#BFE3F7'} roughness={0.08} metalness={0.25} />

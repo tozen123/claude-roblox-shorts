@@ -53,6 +53,8 @@ CURATED = [
     "Do not force every place into a template: design a custom set in story_draft \"sets\" (scene kit: pieces + primitives/groups) for places the script names, with stage/bounds; preview it with set_preview.py before Stage 3.",
     "Sets must be physically plausible: objects on the ground or on a support (no water tower on a roof), flat water, walls bounding the walkable area; characters are clamped to bounds and kept out of solid footprints.",
     "Fights: one fight interaction per sentence/moment (grab, roll_under, misdirect, sidestep, charge with \"hit\": the impact word); stage taught moves twice (lesson + climax). Never leave a fight beat as two idle actors or an empty shot.",
+    "Cast from the character library (characters.py --list; \"preset\" + overrides) and save strong new characters with characters.py --save; use the textured wardrobe (shirtStyle/pantsStyle/shirt2/shirtLogo/accessories) so nobody wears a flat block of colour.",
+    "Faces are animated rigs: pick expressions that change on the right word (exprTimeline), give speakers a bubble or talk window so their mouth moves, and create missing expressions once with face_lab.py --new instead of settling for a near miss.",
     "Touch is solved, not posed: interactions carry hand contact points; never stage two bodies closer than ~2.2 side by side (R6 width with arms ~2.1) or hands/arms clip.",
 ]
 

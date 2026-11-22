@@ -1,182 +1,18 @@
 import React, {useMemo} from 'react';
 import * as THREE from 'three';
-import type {Actor, Anim, Character, Expression} from '../types/storyboard';
-import {Box, easeInOut, lerp} from './common';
+import type {Actor, Anim, Character} from '../types/storyboard';
+import {legMaterials, sleeveMaterials, torsoMaterials, type Outfit} from './clothing';
+import {Box, easeInOut, lerp, roundedBox} from './common';
+import {faceAt, faceStyle, faceTexture} from './faces';
 import {HandFx} from './Elemental';
 import {actorPos, appearScale} from './motion';
 import {Car} from './Scenery';
 
 /* ------------------------------------------------------------------ */
-/* Canvas2D face textures (cached per expression + blink state)        */
+/* Canvas2D tag textures (faces: three/faces.ts, clothes: three/clothing.ts) */
 /* ------------------------------------------------------------------ */
 
 const texCache = new Map<string, THREE.CanvasTexture>();
-
-const drawFace = (ctx: CanvasRenderingContext2D, e: Expression, blink: boolean) => {
-	const S = 256;
-	ctx.clearRect(0, 0, S, S);
-	ctx.lineCap = 'round';
-	ctx.lineJoin = 'round';
-	const eyeY = 112;
-	const eyeDX = 56;
-	const big = e === 'shocked' || e === 'excited';
-	const eyeR = big ? 37 : 31;
-
-	const eye = (cx: number) => {
-		if (blink || e === 'crying') {
-			// closed / squeezed eye
-			ctx.strokeStyle = '#141414';
-			ctx.lineWidth = 9;
-			ctx.beginPath();
-			if (e === 'crying') {
-				ctx.moveTo(cx - 22, eyeY - 6);
-				ctx.quadraticCurveTo(cx, eyeY + 14, cx + 22, eyeY - 6);
-			} else {
-				ctx.moveTo(cx - 22, eyeY);
-				ctx.lineTo(cx + 22, eyeY);
-			}
-			ctx.stroke();
-			return;
-		}
-		if (e === 'happy') {
-			// smiling arcs ^ ^ would hide the signature big eyes; keep round eyes with a cheek lift
-		}
-		ctx.fillStyle = '#141414';
-		ctx.beginPath();
-		ctx.ellipse(cx, eyeY, eyeR * 0.92, eyeR, 0, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.fillStyle = '#FFFFFF';
-		ctx.beginPath();
-		ctx.arc(cx - eyeR * 0.3, eyeY - eyeR * 0.35, eyeR * 0.28, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.beginPath();
-		ctx.arc(cx + eyeR * 0.3, eyeY + eyeR * 0.3, eyeR * 0.13, 0, Math.PI * 2);
-		ctx.fill();
-		if (e === 'sad') {
-			// watery lower lid
-			ctx.fillStyle = 'rgba(120,190,255,0.9)';
-			ctx.beginPath();
-			ctx.ellipse(cx, eyeY + eyeR * 0.72, eyeR * 0.6, eyeR * 0.22, 0, 0, Math.PI * 2);
-			ctx.fill();
-		}
-	};
-	eye(128 - eyeDX);
-	eye(128 + eyeDX);
-
-	// brows
-	const brow = (cx: number, dir: number) => {
-		ctx.strokeStyle = '#141414';
-		ctx.lineWidth = 8;
-		ctx.beginPath();
-		const y = eyeY - eyeR - 16;
-		let inner = 0;
-		let outer = 0;
-		if (e === 'angry') {
-			inner = 16;
-			outer = -8;
-		} else if (e === 'sad' || e === 'crying') {
-			inner = -12;
-			outer = 8;
-		} else if (e === 'shocked') {
-			inner = -14;
-			outer = -14;
-		} else if (e === 'excited') {
-			inner = -8;
-			outer = -6;
-		} else if (e === 'neutral') {
-			inner = 2;
-			outer = 2;
-		}
-		ctx.moveTo(cx - dir * 24, y + outer);
-		ctx.lineTo(cx + dir * 22, y + inner);
-		ctx.stroke();
-	};
-	brow(128 - eyeDX, 1);
-	brow(128 + eyeDX, -1);
-
-	// mouth
-	ctx.strokeStyle = '#141414';
-	ctx.fillStyle = '#141414';
-	ctx.lineWidth = 9;
-	const my = 196;
-	ctx.beginPath();
-	switch (e) {
-		case 'happy':
-			ctx.moveTo(92, my - 8);
-			ctx.quadraticCurveTo(128, my + 28, 164, my - 8);
-			ctx.stroke();
-			break;
-		case 'excited':
-			ctx.moveTo(88, my - 12);
-			ctx.quadraticCurveTo(128, my + 52, 168, my - 12);
-			ctx.closePath();
-			ctx.fill();
-			ctx.fillStyle = '#FF6B81';
-			ctx.beginPath();
-			ctx.ellipse(128, my + 14, 18, 9, 0, 0, Math.PI * 2);
-			ctx.fill();
-			break;
-		case 'neutral':
-			ctx.moveTo(106, my);
-			ctx.lineTo(150, my);
-			ctx.stroke();
-			break;
-		case 'sad':
-			ctx.moveTo(98, my + 12);
-			ctx.quadraticCurveTo(128, my - 14, 158, my + 12);
-			ctx.stroke();
-			break;
-		case 'shocked':
-			ctx.ellipse(128, my + 4, 17, 24, 0, 0, Math.PI * 2);
-			ctx.fill();
-			break;
-		case 'crying':
-			ctx.moveTo(94, my + 16);
-			ctx.quadraticCurveTo(128, my - 22, 162, my + 16);
-			ctx.quadraticCurveTo(128, my + 2, 94, my + 16);
-			ctx.fill();
-			ctx.stroke();
-			break;
-		case 'angry':
-			ctx.moveTo(98, my + 10);
-			ctx.quadraticCurveTo(128, my - 8, 158, my + 10);
-			ctx.stroke();
-			break;
-	}
-
-	if (e === 'crying') {
-		ctx.fillStyle = 'rgba(96,180,255,0.95)';
-		for (const cx of [128 - eyeDX, 128 + eyeDX]) {
-			ctx.beginPath();
-			ctx.roundRect(cx - 9, eyeY + 6, 18, 86, 9);
-			ctx.fill();
-		}
-	}
-	if (e === 'happy' || e === 'excited') {
-		ctx.fillStyle = 'rgba(255,120,140,0.42)';
-		for (const cx of [128 - eyeDX - 28, 128 + eyeDX + 28]) {
-			ctx.beginPath();
-			ctx.ellipse(cx, eyeY + 44, 17, 10, 0, 0, Math.PI * 2);
-			ctx.fill();
-		}
-	}
-};
-
-export const faceTexture = (e: Expression, blink: boolean) => {
-	const key = `face|${e}|${blink ? 1 : 0}`;
-	let t = texCache.get(key);
-	if (!t) {
-		const c = document.createElement('canvas');
-		c.width = 256;
-		c.height = 256;
-		drawFace(c.getContext('2d')!, e, blink);
-		t = new THREE.CanvasTexture(c);
-		t.colorSpace = THREE.SRGBColorSpace;
-		t.anisotropy = 4;
-		texCache.set(key, t);
-	}
-	return t;
-};
 
 export const tagTexture = (text: string, color: string) => {
 	const key = `tag|${text}|${color}`;
@@ -824,6 +660,33 @@ const Hair: React.FC<{style: Character['hairStyle']; color: string; shirt: strin
 					<HB size={[0.08, 0.05, 0.08]} color={color} position={[0, top + 0.14, -0.01]} r={0.03} />
 				</group>
 			);
+		case 'ponytail':
+			return (
+				<group>
+					{cap(color)}
+					<HB size={[0.6, 0.4, 0.14]} color={color} position={[0, top - 0.22, -HEAD_R + 0.06]} />
+					<HB size={[0.14, 0.12, 0.14]} color={shirt} position={[0, top - 0.12, -HEAD_R - 0.06]} r={0.05} />
+					<HB size={[0.24, 0.62, 0.22]} color={color} position={[0, top - 0.42, -HEAD_R - 0.16]} rotation={[0.25, 0, 0]} r={0.1} />
+					{fringe}
+				</group>
+			);
+		case 'curly':
+			return (
+				<group>
+					{cap(color, 0.05, 0.12)}
+					{[[-0.24, 0.02, 0.1], [0, 0.07, 0.16], [0.24, 0.02, 0.1], [-0.18, 0.05, -0.18], [0.18, 0.05, -0.18], [0, 0.1, -0.02], [-0.3, -0.12, -0.08], [0.3, -0.12, -0.08]].map(([x, y, z], i) => (
+						<HB key={i} size={[0.24, 0.22, 0.24]} color={color} position={[x, top + y, z]} r={0.1} />
+					))}
+				</group>
+			);
+		case 'mohawk':
+			return (
+				<group>
+					{[0.16, 0.0, -0.16, -0.3].map((z, i) => (
+						<HB key={i} size={[0.12, 0.3 - i * 0.03, 0.16]} color={color} position={[0, top + 0.1, z]} rotation={[-0.2, 0, 0]} r={0.04} />
+					))}
+				</group>
+			);
 		case 'hood':
 			return (
 				<group>
@@ -836,6 +699,100 @@ const Hair: React.FC<{style: Character['hairStyle']; color: string; shirt: strin
 	}
 	return null;
 };
+
+
+/** Wearable accessories (src/assets/wardrobe.json): head pieces sit on the rounded head, body pieces on the torso. */
+const EYE_Y = HEAD_CY + 0.02;
+const EYE_X = 0.14;
+/** face-texture pixel row -> head-local height (decal spans HEAD_CY+0.24 .. HEAD_CY-0.26 over 256 px) */
+const rowY = (px: number) => HEAD_CY + 0.24 - (px / 256) * 0.5;
+const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; mouthY: number}> = ({list, hair, accent, mouthY}) => (
+	<group>
+		{list.includes('glasses') || list.includes('sunglasses')
+			? [-1, 1].map((sd) => (
+					<group key={sd} position={[sd * EYE_X, EYE_Y, HEAD_R + 0.03]}>
+						{list.includes('sunglasses') ? (
+							<Box size={[0.2, 0.13, 0.03]} color="#111317" r={0.04} roughness={0.15} />
+						) : (
+							<mesh>
+								<torusGeometry args={[0.085, 0.014, 8, 24]} />
+								<meshStandardMaterial color="#2B2F38" roughness={0.3} />
+							</mesh>
+						)}
+					</group>
+				))
+			: null}
+		{list.includes('glasses') || list.includes('sunglasses') ? <Box size={[0.08, 0.025, 0.025]} color="#2B2F38" position={[0, EYE_Y + 0.01, HEAD_R + 0.035]} r={0.01} /> : null}
+		{list.includes('mustache') ? <HB size={[0.28, 0.06, 0.06]} color={hair} position={[0, rowY(mouthY - 24), HEAD_R + 0.01]} r={0.03} /> : null}
+		{list.includes('beard') ? (
+			<group>
+				<HB size={[0.56, 0.18, 0.2]} color={hair} position={[0, HEAD_CY - 0.24, HEAD_R - 0.08]} r={0.07} />
+				<HB size={[0.08, 0.3, 0.3]} color={hair} position={[-HEAD_R + 0.02, HEAD_CY - 0.13, 0.06]} r={0.04} />
+				<HB size={[0.08, 0.3, 0.3]} color={hair} position={[HEAD_R - 0.02, HEAD_CY - 0.13, 0.06]} r={0.04} />
+			</group>
+		) : null}
+		{list.includes('headband') ? (
+			<mesh position={[0, HEAD_CY + 0.19, 0]}>
+				<cylinderGeometry args={[HEAD_R + 0.02, HEAD_R + 0.02, 0.08, 32, 1, true]} />
+				<meshStandardMaterial color={accent} side={2} roughness={0.6} />
+			</mesh>
+		) : null}
+		{list.includes('crown') ? (
+			<group position={[0, HEAD_CY + HEAD_HALF + 0.06, 0]}>
+				<mesh>
+					<cylinderGeometry args={[0.22, 0.22, 0.12, 20, 1, true]} />
+					<meshStandardMaterial color="#F2C14E" metalness={0.6} roughness={0.25} side={2} />
+				</mesh>
+				{Array.from({length: 5}, (_, i) => {
+					const a = (i / 5) * Math.PI * 2;
+					return <HB key={i} size={[0.07, 0.12, 0.07]} color="#F2C14E" position={[Math.sin(a) * 0.21, 0.1, Math.cos(a) * 0.21]} r={0.03} />;
+				})}
+			</group>
+		) : null}
+		{list.includes('bow') ? (
+			<group position={[HEAD_R * 0.55, HEAD_CY + HEAD_HALF + 0.02, 0.05]} rotation={[0, 0, -0.3]}>
+				<HB size={[0.14, 0.12, 0.06]} color={accent} position={[-0.08, 0, 0]} r={0.04} />
+				<HB size={[0.14, 0.12, 0.06]} color={accent} position={[0.08, 0, 0]} r={0.04} />
+				<HB size={[0.06, 0.06, 0.07]} color={accent} position={[0, 0, 0]} r={0.02} />
+			</group>
+		) : null}
+		{list.includes('mask') ? (
+			<mesh position={[0, HEAD_CY - 0.15, 0]}>
+				<cylinderGeometry args={[HEAD_R + 0.012, HEAD_R + 0.03, 0.24, 32, 1, true, -1.25, 2.5]} />
+				<meshStandardMaterial color="#1B1F2A" side={2} roughness={0.8} />
+			</mesh>
+		) : null}
+		{list.includes('earmuffs') ? (
+			<group position={[0, HEAD_CY, 0]}>
+				{[-1, 1].map((sd) => (
+					<HB key={sd} size={[0.12, 0.22, 0.22]} color={accent} position={[sd * (HEAD_R + 0.05), 0, 0]} r={0.1} />
+				))}
+				<HB size={[0.7, 0.05, 0.06]} color="#2B2F38" position={[0, HEAD_HALF + 0.03, 0]} r={0.02} />
+			</group>
+		) : null}
+	</group>
+);
+const BodyAccessories: React.FC<{list: string[]; accent: string; t: number; ph: number}> = ({list, accent, t, ph}) => (
+	<group>
+		{list.includes('cape') ? (
+			<group position={[0, 4 * STUD - 0.05, -STUD / 2 - 0.04]} rotation={[0.12 + Math.sin(t * 2.4 + ph) * 0.06, 0, 0]}>
+				<Box size={[2 * STUD + 0.1, 2.9 * STUD, 0.05]} color={accent} position={[0, -1.45 * STUD, 0]} r={0.02} />
+			</group>
+		) : null}
+		{list.includes('scarf') ? (
+			<group>
+				<Box size={[2 * STUD + 0.08, 0.2, STUD + 0.1]} color={accent} position={[0, 4 * STUD - 0.06, 0]} r={0.08} texture="carpet" tile={0.6} />
+				<Box size={[0.24, 0.62, 0.08]} color={accent} position={[0.3, 4 * STUD - 0.42, STUD / 2 + 0.06]} rotation={[0, 0, Math.sin(t * 2 + ph) * 0.05]} r={0.04} texture="carpet" tile={0.6} />
+			</group>
+		) : null}
+		{list.includes('backpack') ? (
+			<group position={[0, 3 * STUD, -STUD / 2 - 0.18]}>
+				<Box size={[0.8, 0.9, 0.34]} color={accent} r={0.09} />
+				<Box size={[0.6, 0.32, 0.06]} color={accent} position={[0, -0.2, -0.19]} r={0.04} />
+			</group>
+		) : null}
+	</group>
+);
 
 export type CharacterProps = {
 	character: Character;
@@ -853,13 +810,15 @@ export type CharacterProps = {
 	lookTarget?: [number, number, number];
 	/** world-space hand targets for contact with another character */
 	reachTargets?: {L?: [number, number, number]; R?: [number, number, number]; w: number; partner?: {pos: [number, number, number]; rotY: number; scale: number}};
+	/** this character is speaking right now (bubble / dialogue): the mouth shapes syllables */
+	talking?: boolean;
 };
 
 /** World-space height of the floating tag centre above the feet (shared with Composition for bubble anchoring). */
 export const TAG_Y = 3.42;
 export const TAG_H = 0.7;
 
-export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0, lookTarget, reachTargets}) => {
+export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0, lookTarget, reachTargets, talking = false}) => {
 	const ph = index * 1.7 + character.id.length * 0.61;
 	// a timeline lets one shot hold a sequence of actions (stance -> strike -> recoil ...)
 	let anim = actor.anim;
@@ -950,21 +909,36 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 	}
 	const appear = appearScale(actor, t);
 
-	// deterministic blink: ~every 3.4s for 0.12s
-	const blinkPhase = (t + ph * 0.37) % 3.4;
-	const blink = blinkPhase < 0.12 && actor.expression !== 'shocked';
-	// expression can change at exact word times
-	let expr = actor.expression;
-	for (const k of actor.exprTimeline ?? []) if (t >= k.t) expr = k.e;
-	const face = faceTexture(expr, blink && expr !== 'shocked');
-	// head turns toward what the character is attending to (eased, clamped like a real neck)
+	// head turns toward what the character is attending to (eased, clamped like a real neck); the
+	// eyes lead the head, so whatever the neck cannot cover the gaze does
+	let attend = 0;
 	if (lookTarget) {
 		const dx = lookTarget[0] - pos[0];
 		const dz = lookTarget[2] - pos[2];
 		let a = Math.atan2(dx, dz) - actor.rotY;
 		a = Math.atan2(Math.sin(a), Math.cos(a));
 		pose.headY += Math.max(-0.85, Math.min(0.85, a)) * 0.85;
+		attend = Math.max(-1, Math.min(1, a / 1.2));
 	}
+	// animated face rig: blended expressions, blinks, gaze, talking mouth, expression motion
+	const speaking =
+		talking || anim === 'talk' || anim === 'whisper' || (actor.talk ?? []).some(([a, b]) => t >= a && t < b);
+	const face = faceTexture(
+		faceAt({
+			expression: actor.expression,
+			timeline: actor.exprTimeline,
+			t,
+			seed: ph * 3.7,
+			talking: speaking,
+			attend,
+			blink: character.personality?.blink,
+			frozen: actor.frozen,
+		}),
+		character.face,
+	);
+	const outfit: Outfit = {skin: character.skin, shirt: character.shirt, shirt2: character.shirt2, shirtStyle: character.shirtStyle, shirtLogo: character.shirtLogo, pants: character.pants, pantsStyle: character.pantsStyle};
+	const acc = character.accessories ?? [];
+	const accent = character.shirt2 ?? character.shirt;
 	const holding = (actor.propFrom === undefined || t >= actor.propFrom) && (actor.propUntil === undefined || t < actor.propUntil);
 	const prop = holding ? actor.prop : 'none';
 
@@ -989,10 +963,10 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 			<group position={[0, -pose.pivotY, 0]} scale={[1, pose.squash, 1]}>
 				{/* torso: 2 x 2 x 1 studs */}
 				<group position={[0, 3 * STUD, 0]} scale={[1, pose.breathe, 1]}>
-					<HB size={[2 * STUD, 2 * STUD, STUD]} color={character.shirt} position={[0, 0, 0]} r={0.035} />
-					{/* hoodie zipper (shirt-template style detail) */}
-					<Box size={[0.05, 2 * STUD - 0.06, 0.02]} color="#FFFFFF" position={[0, 0, STUD / 2 + 0.003]} r={0.01} opacity={0.55} />
+					{/* textured shirt (shirt-template style: fabric, seams, pockets, prints per face) */}
+					<mesh geometry={roundedBox(2 * STUD, 2 * STUD, STUD, 0.035)} material={torsoMaterials(outfit)} castShadow receiveShadow />
 				</group>
+				<BodyAccessories list={acc} accent={accent} t={t} ph={ph} />
 				{/* head: rounded can + curved face decal */}
 				<group position={[0, NECK_Y, 0]} rotation={[pose.headX, pose.headY, pose.headZ]}>
 					<Can r={HEAD_R} h={HEAD_HALF} c={0.09} color={skin} position={[0, HEAD_CY, 0]} />
@@ -1000,6 +974,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 						<meshStandardMaterial map={face} transparent roughness={PLASTIC} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
 					</mesh>
 					<Hair style={character.hairStyle} color={character.hair} shirt={character.shirt} />
+					<HeadAccessories list={acc} hair={character.hair} accent={accent} mouthY={faceStyle(character.face).mouthY} />
 				</group>
 				{/* arms: 1 x 2 x 1 studs, sleeve over skin (shoulder pivot 0.1 below the top) */}
 				{([
@@ -1007,7 +982,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					[1.5 * STUD, armR],
 				] as [number, [number, number]][]).map(([x, arm], i) => (
 					<group key={i} position={[x, 4 * STUD - 0.1, 0]} rotation={[arm[0], 0, arm[1]]}>
-						<HB size={[STUD, 1.22 * STUD, STUD]} color={character.shirt} position={[0, 0.1 - 0.61 * STUD, 0]} r={0.035} />
+						<mesh geometry={roundedBox(STUD, 1.22 * STUD, STUD, 0.035)} material={sleeveMaterials(outfit)} position={[0, 0.1 - 0.61 * STUD, 0]} castShadow receiveShadow />
 						<HB size={[STUD - 0.005, 0.78 * STUD, STUD - 0.005]} color={skin} position={[0, 0.1 - 1.22 * STUD - 0.39 * STUD, 0]} r={0.035} />
 						{actor.handFx && actor.handFx !== 'none' ? <HandFx type={actor.handFx} t={t} seed={i + index * 3} /> : null}
 						{i === 1 && prop === 'phone' ? (
@@ -1061,7 +1036,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					[STUD / 2, pose.legR],
 				] as [number, number][]).map(([x, rot], i) => (
 					<group key={i} position={[x, 2 * STUD, 0]} rotation={[rot, 0, 0]}>
-						<HB size={[STUD - 0.004, 2 * STUD - 0.12, STUD]} color={character.pants} position={[0, -STUD + 0.06, 0]} r={0.035} />
+						<mesh geometry={roundedBox(STUD - 0.004, 2 * STUD - 0.12, STUD, 0.035)} material={legMaterials(outfit)} position={[0, -STUD + 0.06, 0]} castShadow receiveShadow />
 						<HB size={[STUD - 0.004, 0.14, STUD + 0.02]} color="#2A2D34" position={[0, -2 * STUD + 0.07, 0.01]} r={0.03} />
 					</group>
 				))}

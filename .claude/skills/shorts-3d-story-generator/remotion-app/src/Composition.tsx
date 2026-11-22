@@ -4,6 +4,7 @@ import {AbsoluteFill, useCurrentFrame, useVideoConfig} from 'remotion';
 import * as THREE from 'three';
 import {AudioTrack} from './audio/AudioTrack';
 import {Ambience} from './three/Ambience';
+import {registerExpressions} from './three/faces';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
 import {CameraRig, projectToScreen} from './three/CameraRig';
 import {transitionState} from './three/transitions';
@@ -108,6 +109,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const lightning = shot.fx.find((f) => f.type === 'lightning');
 	const flash = lightning ? lightningFlash(t, lightning.start ?? shot.start) : 0;
 	const charMap = useMemo(() => new Map(sb.characters.map((c) => [c.id, c])), [sb.characters]);
+	registerExpressions(sb.expressions); // story-defined reusable expressions for the face rig
 	const camDir: Vec3 = [cam.look[0] - cam.pos[0], cam.look[1] - cam.pos[1], cam.look[2] - cam.pos[2]];
 
 	// floating tags are hidden in close framings where they would be huge or off-frame
@@ -233,6 +235,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 								showTag={a.extra ? showExtraTags : showTags}
 								lookTarget={lookTargetFor(a)}
 								reachTargets={reachFor(a)}
+								talking={speaker?.actor === a.id}
 								shotStart={shot.start}
 							/>
 						) : null;

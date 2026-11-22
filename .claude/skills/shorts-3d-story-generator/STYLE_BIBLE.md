@@ -149,14 +149,32 @@ Roblox "Plastic" (roughness 0.42, metalness 0).
 | Head | classic Roblox "rounded can": vertical cylinder r 0.32, height 0.60, edge radius 0.09 (lathe, seam at the back) | neck pivot y 2.08, head centre y 2.40 |
 | Arm | 1 × 2 × 1 → 0.52 × 1.04 × 0.52: sleeve (61 %) over skin (39 %) | shoulder pivots x ±0.78, y 1.98 |
 | Leg | 1 × 2 × 1 → 0.52 × 1.04 × 0.52 pants + 0.14 shoe band | hip pivots x ±0.26, y 1.04 |
-| Hair / hats | short, long, spiky, bun, cap, hood, bald | accessory pieces: a rounded cap shell over the head top + back/side/fringe blocks |
+| Hair / hats | short, long, spiky, bun, cap, hood, bald, ponytail, curly, mohawk | accessory pieces: a rounded cap shell over the head top + back/side/fringe blocks |
 | Props | phone (glowing screen), treat (cup + topping) | parented to the right hand |
 
-**Faces** are drawn with Canvas2D (256²) exactly as before, but applied like a Roblox face decal: the
-texture wraps a 117° curved strip around the front of the cylindrical head and is lit with the head
-(no flat plane). Big glossy black eyes with two highlights, brows, mouth, blush and tears. Expressions are
-`happy`, `excited`, `neutral`, `sad`, `shocked`, `crying` and `angry`. Blinks are deterministic:
-0.12 s every 3.4 s, phase-offset per character.
+**Clothing** is textured like the references' Roblox shirt/pants templates, never flat colour
+(`three/clothing.ts`, styles in `assets/wardrobe.json`). Each body part has its own front, back,
+side, top and bottom canvases, with a fabric weave (cotton, plaid, stripes, denim twill, knit, floral,
+pique, metal, heavy robe), seams, top-lit fold shading and the garment's details: hoodie pocket and
+drawstrings, zippers, collars and plackets, lapels and ties, crests, jersey numbers, chest prints,
+ribbed cuffs, jeans stitching and faded knees. Short sleeves and shorts show skin. Accessories (glasses,
+beard, mustache, headband, crown, cape, scarf, bow, backpack, bandana mask, earmuffs) sit on the head
+or torso.
+
+**Faces** are a Canvas2D rig (`three/faces.ts`, assets in `assets/faces.json`) applied like a Roblox
+face decal: a 117° curved strip around the front of the cylindrical head.
+- **Rig parameters:** eye open, size, squint, gaze, inner and outer brows, mouth curve, open and width,
+  teeth, tongue, blush, tears, sweat, sparkle and heart eyes.
+- **Expressions:** 18 built-ins, plus story or user expressions made with `face_lab.py`.
+- **Five face styles:** classic, chill (small Roblox dots), anime (iris and lashes), cute, tough.
+- **Animation, every frame:**
+  - expressions blend (0.32 s, slight overshoot, reaction lift);
+  - blinks close in 0.07 s and open in 0.13 s, with occasional doubles;
+  - saccades, with eyes leading the head toward the attention target;
+  - syllable mouth shapes while speaking;
+  - per-expression motion: tremble, laugh bounce, anger twitch, shock pulse, flowing tears and sweat.
+
+  It stays deterministic, cached on quantised parameters.
 
 **Floating world-rule tag** (the reference's "HALF" / counters): a glowing number or word sprite
 centred 3.42 units above the feet, 1.4 × 0.7 (crowd 0.8×), bobbing ±0.07 and pulsing ±5 %.

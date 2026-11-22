@@ -167,8 +167,11 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     if len(chars) < 2:
         errors.append("need at least 2 named characters (the protagonist duo)")
     for c in story.get("characters", []):
-        if c.get("hairStyle", "short") not in C.HAIR:
-            errors.append(f"character {c['id']}: hairStyle must be one of {C.HAIR}")
+        errors.extend(C.validate_character(c))
+    exprs = {**C.user_expressions(), **(story.get("expressions") or {})}
+    for nm, d in (story.get("expressions") or {}).items():
+        errors.extend(C.validate_expression(nm, d))
+    expr_ok = set(C.EXPRESSIONS) | set(exprs)
     import story_archetypes as SA
     arch = story.get("archetype")
     if arch not in SA.ARCHETYPES:
@@ -233,8 +236,8 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
                     errors.append(f"{where}: actor {a['id']!r} is not a character id (or npcN)")
                 if a.get("anim", "idle") not in C.ANIMS:
                     errors.append(f"{where}: anim {a.get('anim')!r} not in {C.ANIMS}")
-                if a.get("expression", "neutral") not in C.EXPRESSIONS:
-                    errors.append(f"{where}: expression {a.get('expression')!r} not in {C.EXPRESSIONS}")
+                if a.get("expression", "neutral") not in expr_ok:
+                    errors.append(f"{where}: expression {a.get('expression')!r} not in {sorted(expr_ok)} (add one with face_lab.py)")
                 if a.get("move") and a["move"] not in C.MOVES:
                     errors.append(f"{where}: move {a['move']!r} not in {C.MOVES}")
             for s in v.get("sfx", []):

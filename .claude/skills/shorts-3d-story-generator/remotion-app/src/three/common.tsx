@@ -2,6 +2,7 @@ import React from 'react';
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type {Lighting} from '../types/storyboard';
+import {TILE, surfaceTexture} from './surfaces';
 
 /** Lighting palettes (hex codes mirrored in STYLE_BIBLE.md). */
 export const PALETTES: Record<
@@ -119,6 +120,9 @@ type BoxProps = {
 	cast?: boolean;
 	receive?: boolean;
 	opacity?: number;
+	/** surface texture (brick, planks, shingles, cobble, grass…) tinted by `color`; `tile` = world size of one tile */
+	texture?: string;
+	tile?: number;
 };
 
 export const Box: React.FC<BoxProps> = ({
@@ -133,7 +137,12 @@ export const Box: React.FC<BoxProps> = ({
 	cast = true,
 	receive = true,
 	opacity,
-}) => (
+	texture,
+	tile,
+}) => {
+	const T = tile ?? (texture ? TILE[texture] ?? 2.5 : 1);
+	const map = texture ? surfaceTexture(texture, color, Math.max(size[0], size[2]) / T, size[1] / T) : null;
+	return (
 	<mesh
 		geometry={roundedBox(size[0], size[1], size[2], r)}
 		position={position}
@@ -142,16 +151,18 @@ export const Box: React.FC<BoxProps> = ({
 		receiveShadow={receive}
 	>
 		<meshStandardMaterial
-			color={color}
+			color={map ? '#FFFFFF' : color}
 			roughness={roughness}
 			metalness={0}
 			emissive={emissive ?? '#000000'}
 			emissiveIntensity={emissiveIntensity}
 			transparent={opacity !== undefined}
 			opacity={opacity ?? 1}
+			map={map}
 		/>
 	</mesh>
-);
+	);
+};
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const clamp01 = (t: number) => Math.max(0, Math.min(1, t));

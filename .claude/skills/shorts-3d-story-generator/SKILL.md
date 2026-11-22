@@ -49,13 +49,18 @@ tell the user it is preview-quality only.
      part", self-intro, nickname paid off, a mentor's line repeated until it clicks, planted
      object/trait, everyone failing one by one, "anyone except me", micro-beat climax, "Now, every…"
      ending that flips the rule, full-circle last line).
-4. **Design the places.** For every place the story names that no built-in set really is (a
+4. **Cast from the character library.** `python "$S/characters.py" --list` (reusable presets + characters
+   saved from earlier stories). Give each character `"preset"` and override what makes them theirs, or
+   build one from the wardrobe (`--wardrobe`): textured `shirtStyle` / `pantsStyle`, `shirt2` accent,
+   `shirtLogo`, `face` style, `accessories`. Need a face the 18 expressions don't cover? Make it once
+   with `face_lab.py --new` (saved for every story) or put it in the draft's `"expressions"`.
+5. **Design the places.** For every place the story names that no built-in set really is (a
    lighthouse, a throne room, a rocket pad, grandma's porch, a night camp), build it in `"sets"`
    with the scene kit (schema below) instead of settling for the nearest template. Be creative but
    physically plausible: things stand on the ground or on something that can hold them (a water
    tower on its own lot, never on a roof), water is flat and at ground level, roads lead somewhere,
    walls enclose the walkable area, backdrop pieces sit behind the stage (z < stage − 3).
-5. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
+6. Validate: `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --from-draft shorts-output/<slug>/story_draft.json`
    Fix every `[x]`; fix act-balance, length and craft-device warnings unless deliberate. The card
    shows the shape, the devices used and a runtime estimate from the voice's learned pace.
 
@@ -159,7 +164,7 @@ beat or moment turns inference off.
 | `decor` | `halloween winter party spooky` themed dressing on any set (also inferred from words; story-level `"decor"` applies everywhere) |
 | `lighting` / `sky` | `day golden night storm` / `smiling worried frowning crying` (`sky_body` auto) |
 | `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking` |
-| `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`happy excited neutral sad shocked crying angry`), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
+| `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`neutral happy excited sad shocked crying angry worried determined scared smug laughing love confused sleepy embarrassed furious surprised`, or a custom one), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
 | `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
 | action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
 | more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack`), `move` (+ `drop_in portal_in sky_drop flee`) |
@@ -172,6 +177,41 @@ beat or moment turns inference off.
 | `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`; dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
 | `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat boom riser fire ice zap punch thud poof`, or `{"name":"boom","on":"zero"}` (actions add their own) |
+
+### Characters, wardrobe and faces (reusable assets in `remotion-app/src/assets/`)
+
+```json
+"characters": [
+  {"id": "kai", "name": "Kai", "preset": "kid_hero"},
+  {"id": "gramps", "name": "Grandpa", "preset": "grandpa", "accessories": ["mustache"]},
+  {"id": "blaze", "name": "Blaze", "skin": "#F2D3B1", "shirt": "#E84855", "shirt2": "#1F2937", "shirtStyle": "sports",
+   "shirtLogo": "flame", "pants": "#1F2937", "pantsStyle": "sweatpants", "hair": "#C98B3A", "hairStyle": "spiky",
+   "face": "tough", "accessories": ["headband"], "personality": {"blink": 1.3}}],
+"expressions": {"nervous_grin": {"base": "scared", "mouthCurve": 0.6, "teeth": 1, "motion": {"tremble": 0.5}}}
+```
+
+- **Presets** (`characters.json`, plus your saved ones): kid_hero kid_girl best_friend bully nerd athlete
+  grandpa grandma mom dad teacher baby hooded_villain superhero soldier student farmer winter_kid.
+- **Wardrobe** (`wardrobe.json`), every style is textured like a Roblox shirt/pants template with fabric
+  weave, seams, shading, pockets, prints and collars:
+  - `shirtStyle`: tee graphic_tee hoodie zip_hoodie plaid stripes jacket denim_jacket sweater polo blouse
+    floral suit uniform armor robe overalls sports.
+  - `pantsStyle`: slacks jeans ripped_jeans cargo sweatpants shorts skirt armor.
+  - `shirtLogo`: star bolt heart flame skull number:N text:ABC.
+  - `accessories`: glasses sunglasses beard mustache headband crown cape scarf bow backpack mask earmuffs.
+  - `hairStyle`: adds ponytail curly mohawk.
+- **Faces** (`faces.json`): `face` style is one of classic chill anime cute tough.
+  - Expressions are animated rig parameters, not swapped images. A change blends over 0.32 s with a little overshoot and a reaction lift.
+  - Eyelids blink on a curve, sometimes twice. Eyes dart and lead the head toward whoever the character watches.
+  - The mouth shapes syllables whenever the character talks (an active bubble, `talk`/`whisper` anims, or `"talk": [[t0, t1]]`).
+  - Each expression adds its own motion: tremble, laugh bounce, brow twitch, eye pulse, tear flow.
+- **Tools** (free stills, no voice):
+  - `characters.py --preview kid_hero,grandpa` shows a lineup; `--preview-story <wd>` shows the resolved cast.
+  - `characters.py --save <wd> --id kai --as kai_zero` keeps a character for later stories.
+  - `face_lab.py --list` lists expressions; `--new …` creates one; `--preview all [--talk] [--style anime]` renders a sheet.
+- Surfaces: Box/scene-kit `texture` takes grass dirt sand snow asphalt concrete cobble brick stone planks wood
+  shingles siding tiles plaster metal carpet water. Houses get siding/brick and shingles; buildings get
+  brick/concrete. Ground types are textured automatically.
 
 ### Custom sets — the scene kit (`"sets"`, rendered by `remotion-app/src/three/CustomSet.tsx`)
 

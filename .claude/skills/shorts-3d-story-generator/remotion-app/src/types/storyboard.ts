@@ -40,6 +40,17 @@ export const EXPRESSIONS = [
 	'shocked',
 	'crying',
 	'angry',
+	'worried',
+	'determined',
+	'scared',
+	'smug',
+	'laughing',
+	'love',
+	'confused',
+	'sleepy',
+	'embarrassed',
+	'furious',
+	'surprised',
 ] as const;
 export const SKY_EMOTIONS = ['smiling', 'worried', 'frowning', 'crying'] as const;
 export const ANIMS = [
@@ -122,8 +133,18 @@ export const characterSchema = z.object({
 	shirt: z.string(),
 	pants: z.string(),
 	hair: z.string(),
-	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald']),
+	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald', 'ponytail', 'curly', 'mohawk']),
 	scale: z.number().default(1),
+	/** clothing assets (src/assets/wardrobe.json): textured garment styles + accent colour + chest print */
+	shirt2: z.string().optional(),
+	shirtStyle: z.string().default('tee'),
+	shirtLogo: z.string().optional(),
+	pantsStyle: z.string().default('slacks'),
+	/** face drawing style (src/assets/faces.json styles) */
+	face: z.string().default('classic'),
+	accessories: z.array(z.string()).default([]),
+	/** blink: blink-rate multiplier; idle: 'calm' | 'nervous' | 'lively' */
+	personality: z.object({blink: z.number().optional(), idle: z.string().optional()}).partial().optional(),
 });
 
 export const tagSchema = z.object({
@@ -140,7 +161,8 @@ export const actorSchema = z.object({
 	to: vec3.optional(),
 	rotY: z.number().default(0),
 	anim: z.enum(ANIMS).default('idle'),
-	expression: z.enum(EXPRESSIONS).default('neutral'),
+	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
+	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
 	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
@@ -151,7 +173,9 @@ export const actorSchema = z.object({
 	/** hand contact with another character: the arm(s) aim at a contact point on the partner and stop at its surface */
 	reach: z.object({to: z.string(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back', 'arm']), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
 	/** expression changes at exact word times */
-	exprTimeline: z.array(z.object({t: z.number(), e: z.enum(EXPRESSIONS)})).optional(),
+	exprTimeline: z.array(z.object({t: z.number(), e: z.string()})).optional(),
+	/** the character is speaking (mouth animates) between these absolute times */
+	talk: z.array(z.tuple([z.number(), z.number()])).optional(),
 	/** a sequence of actions inside one shot: each entry switches the anim (and restarts its clock) at t */
 	animTimeline: z.array(z.object({t: z.number(), anim: z.enum(ANIMS)})).optional(),
 	/** absolute time the current (one-shot) anim started; poses are timed from it */
@@ -304,6 +328,8 @@ export const storyboardSchema = z.object({
 	shots: z.array(shotSchema).min(1),
 	/** story-defined sets built with the scene kit (three/CustomSet.tsx) */
 	sets: z.record(z.string(), z.any()).default({}),
+	/** story-defined reusable expressions (face-rig parameters, optional "base" expression) */
+	expressions: z.record(z.string(), z.any()).default({}),
 });
 
 export type Vec3 = z.infer<typeof vec3>;

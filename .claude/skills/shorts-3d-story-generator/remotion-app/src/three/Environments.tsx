@@ -1,4 +1,5 @@
 import React, {useMemo} from 'react';
+import {TILE, surfaceTexture} from './surfaces';
 import * as THREE from 'three';
 import type {EnvName, Lighting} from '../types/storyboard';
 import {seeded} from '../types/storyboard';
@@ -73,12 +74,15 @@ type EnvProps = {lighting: Lighting; t: number};
 const HOUSE_COLORS = ['#F7C8A0', '#F2E3B3', '#BFE3F2', '#F5B7B1', '#C9E8B5', '#E8D3F0', '#FFE08A'];
 const ROOF_COLORS = ['#C0503B', '#8E4A35', '#5C6F8F', '#A8452E', '#6B7F56'];
 
-export const Ground: React.FC<{color: string; size?: number}> = ({color, size = 320}) => (
-	<mesh position={[0, -0.5, 0]} receiveShadow>
-		<boxGeometry args={[size, 1, size]} />
-		<meshStandardMaterial color={color} roughness={1} />
-	</mesh>
-);
+export const Ground: React.FC<{color: string; size?: number; surface?: string}> = ({color, size = 320, surface = 'ground'}) => {
+	const map = surfaceTexture(surface, color, size / (TILE[surface] ?? 6), size / (TILE[surface] ?? 6));
+	return (
+		<mesh position={[0, -0.5, 0]} receiveShadow>
+			<boxGeometry args={[size, 1, size]} />
+			<meshStandardMaterial color={map ? '#FFFFFF' : color} map={map} roughness={1} />
+		</mesh>
+	);
+};
 
 export const House: React.FC<{
 	position: [number, number, number];
@@ -100,11 +104,11 @@ export const House: React.FC<{
 	const shutter = ['#4A7BB7', '#3E8E5E', '#B5503B', '#6B5B95'][Math.floor(r() * 4)];
 	return (
 		<group position={position} rotation={[0, rotY, 0]} scale={scale}>
-			<Box size={[w, h, d]} color={wall} position={[0, h / 2, 0]} r={0.1} />
+			<Box size={[w, h, d]} color={wall} position={[0, h / 2, 0]} r={0.1} texture={seed % 3 === 0 ? 'brick' : 'siding'} />
 			<Box size={[w + 0.25, 0.3, d + 0.25]} color="#FFFFFF" position={[0, h, 0]} r={0.06} cast={false} />
 			<mesh position={[0, h + 1.05, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
 				<coneGeometry args={[Math.max(w, d) * 0.82, 2.1, 4]} />
-				<meshStandardMaterial color={roof} roughness={0.9} flatShading />
+				<meshStandardMaterial color="#FFFFFF" map={surfaceTexture('shingles', roof, 3, 1.5)} roughness={0.9} flatShading />
 			</mesh>
 			<Box size={[0.6, 1.3, 0.6]} color="#8A6F5C" position={[w * 0.25, h + 1.4, -0.4]} r={0.05} />
 			<Box size={[0.9, 1.7, 0.12]} color="#7A4B2A" position={[-w * 0.2, 0.85, d / 2 + 0.03]} r={0.05} />
@@ -259,7 +263,7 @@ const TownSquare: React.FC<EnvProps> = ({lighting, t}) => {
 	}, [lighting]);
 	return (
 		<group>
-			<Ground color={P.grass} />
+			<Ground color={P.grass} surface="grass" />
 			<Backdrop lighting={lighting} seed={1} />
 			<GrassField lighting={lighting} seed={11} count={320} x={[-40, 40]} z={[-34, 22]} keepOut={TS_KEEP} />
 			<mesh position={[0, 0.03, 0]} receiveShadow>
@@ -360,7 +364,7 @@ const SuburbanStreet: React.FC<EnvProps> = ({lighting, t}) => {
 	const P = PALETTES[lighting];
 	return (
 		<group>
-			<Ground color={P.grass} />
+			<Ground color={P.grass} surface="grass" />
 			<Backdrop lighting={lighting} seed={2} />
 			<GrassField lighting={lighting} seed={22} count={300} x={[-45, 45]} z={[-34, 26]} keepOut={SS_KEEP} />
 			{/* sidewalk */}
@@ -448,7 +452,7 @@ const WaterTower: React.FC<EnvProps> = ({lighting, t}) => {
 	const dark = isDark(lighting);
 	return (
 		<group>
-			<Ground color={P.grass} />
+			<Ground color={P.grass} surface="grass" />
 			<Backdrop lighting={lighting} seed={3} />
 			<GrassField lighting={lighting} seed={33} count={360} x={[-36, 36]} z={[-30, 30]} keepOut={WT_KEEP} />
 			{town.map((h, i) => (
@@ -577,7 +581,7 @@ const SchoolHallway: React.FC<EnvProps> = ({lighting, t}) => {
 	}, [dark]);
 	return (
 		<group>
-			<Ground color={dark ? '#5E6276' : '#D6C8A6'} size={160} />
+			<Ground color={dark ? '#5E6276' : '#D6C8A6'} size={160} surface="sand" />
 			<Instanced items={tiles} kind="box" roughness={0.3} />
 			{/* walls above the lockers, ceiling, far end with bright double doors */}
 			{[-1, 1].map((sd) => (
@@ -654,7 +658,7 @@ const ParkTree: React.FC<EnvProps> = ({lighting, t}) => {
 	const sway = Math.sin(t * 0.9) * 0.02;
 	return (
 		<group>
-			<Ground color={P.grass} />
+			<Ground color={P.grass} surface="grass" />
 			<Backdrop lighting={lighting} seed={4} />
 			<GrassField lighting={lighting} seed={44} count={380} x={[-30, 30]} z={[-30, 22]} keepOut={PK_KEEP} />
 			{/* hill */}
@@ -756,7 +760,7 @@ const StormSky: React.FC<EnvProps> = ({lighting, t}) => {
 	const carX = ((t * 16) % 110) - 55;
 	return (
 		<group>
-			<Ground color={PALETTES[lighting].grass} />
+			<Ground color={PALETTES[lighting].grass} surface="grass" />
 			{/* wet road + crosswalk */}
 			<Box size={[140, 0.1, 12]} color="#262A33" position={[0, 0, -2]} r={0.02} cast={false} roughness={0.18} />
 			<Box size={[140, 0.14, 3]} color="#6F7682" position={[0, 0.02, 5.6]} r={0.02} cast={false} roughness={0.3} />
@@ -851,7 +855,7 @@ const Bedroom: React.FC<EnvProps> = ({lighting, t}) => {
 	const wall = dark ? '#5B6390' : lighting === 'golden' ? '#F3C9A5' : '#BFD9F2';
 	return (
 		<group>
-			<Ground color="#B88A5A" size={120} />
+			<Ground color="#B88A5A" size={120} surface="dirt" />
 			{Array.from({length: 9}, (_, i) => (
 				<Box key={i} size={[0.06, 0.03, 12]} color="#9A7248" position={[-8 + i * 2, 0.02, 1]} r={0.005} cast={false} />
 			))}

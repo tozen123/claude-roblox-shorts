@@ -1,0 +1,51 @@
+{
+  "_doc": "Clothing + surface assets drawn procedurally (Canvas2D) by remotion-app/src/three/clothing.ts and surfaces.ts, like Roblox shirt/pants templates. A character picks a shirtStyle / pantsStyle and colours (shirt = main, shirt2 = accent); every style is textured (fabric weave, seams, shading), never a flat colour.",
+  "shirtStyles": {
+    "tee": "plain cotton tee with collar band, side seams and a soft fold shade",
+    "graphic_tee": "tee with a printed emblem on the chest (shirtLogo: star bolt heart flame skull number:7)",
+    "hoodie": "hoodie: kangaroo pocket, drawstrings, ribbed cuffs/hem, hood on the back",
+    "zip_hoodie": "zip-up hoodie: centre zipper, pocket seams, drawstrings",
+    "plaid": "flannel shirt: plaid weave in shirt + shirt2, button placket, collar, chest pockets",
+    "stripes": "horizontal striped long-sleeve (shirt + shirt2)",
+    "jacket": "open jacket over a tee (shirt2 = tee colour): lapels, zipper edges, pockets",
+    "denim_jacket": "denim jacket: twill weave, yoke seams, chest flap pockets, copper buttons",
+    "sweater": "knit sweater: cable-knit texture, ribbed collar, cuffs and hem",
+    "polo": "polo: knit pique, collar, 3-button placket",
+    "blouse": "blouse with a frilled collar and buttons",
+    "floral": "floral print shirt / dress top (shirt2 = flower colour)",
+    "suit": "suit jacket: lapels, white shirt, tie (shirt2 = tie colour), pocket square",
+    "uniform": "school / work uniform: blazer, crest on the chest, tie (shirt2 = trim)",
+    "armor": "metal armour plates with rivets and a belt (shirt2 = trim)",
+    "robe": "villain robe / cloak: heavy fabric, rope belt, deep hood folds",
+    "overalls": "bib overalls over a tee (shirt = tee, shirt2 = denim)",
+    "sports": "sports jersey with a big number (shirtLogo: number:23) and side stripes"
+  },
+  "pantsStyles": {
+    "slacks": "plain trousers: fabric weave, front crease, belt",
+    "jeans": "blue-jean denim: twill, seams, stitched pockets, faded knees",
+    "ripped_jeans": "jeans with frayed holes at the knees",
+    "cargo": "cargo pants with side pockets",
+    "sweatpants": "joggers with a side stripe and cuffed ankles",
+    "shorts": "shorts (skin below the knee)",
+    "skirt": "pleated skirt (skin below the knee)",
+    "armor": "metal greaves"
+  },
+  "accessories": {
+    "glasses": "round glasses",
+    "sunglasses": "black shades",
+    "beard": "full beard in the hair colour",
+    "mustache": "mustache in the hair colour",
+    "headband": "sports headband (accent colour)",
+    "crown": "gold crown",
+    "cape": "hero cape (shirt2 colour)",
+    "scarf": "knitted scarf (shirt2 colour)",
+    "bow": "hair bow (shirt2 colour)",
+    "backpack": "school backpack worn on the back",
+    "mask": "villain eye mask",
+    "earmuffs": "winter earmuffs"
+  },
+  "surfaces": {
+    "_doc": "Environment surface textures for sets (CustomSet element \"texture\", ground types, houses, buildings).",
+    "list": ["grass", "dirt", "sand", "snow", "asphalt", "concrete", "cobble", "brick", "stone", "planks", "wood", "shingles", "siding", "tiles", "plaster", "metal", "carpet", "water"]
+  }
+}

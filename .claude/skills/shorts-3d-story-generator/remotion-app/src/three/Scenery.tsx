@@ -409,7 +409,7 @@ export const Building: React.FC<{position: V3; size: V3; color: string; lighting
 	}, [w, h, d, seed, dark]);
 	return (
 		<group position={position}>
-			<Box size={[w, h, d]} color={color} position={[0, h / 2, 0]} r={0.08} />
+			<Box size={[w, h, d]} color={color} position={[0, h / 2, 0]} r={0.08} texture={seed % 2 ? 'brick' : 'concrete'} />
 			<Box size={[w + 0.3, 0.35, d + 0.3]} color={mix(color, '#000000', 0.25)} position={[0, h + 0.17, 0]} r={0.05} />
 			<Instanced items={wins.off} kind="box" />
 			{wins.lit.length ? <Instanced items={wins.lit} kind="box" unlit /> : null}

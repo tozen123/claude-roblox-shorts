@@ -35,6 +35,8 @@ export type SetElement = {
 	lit?: boolean;
 	/** planner-only: actors may stand in/on it (not an obstacle) */
 	walkable?: boolean;
+	/** surface texture: brick stone planks wood shingles siding cobble tiles plaster metal concrete grass dirt sand snow asphalt carpet */
+	texture?: string;
 };
 export type SetSpec = {
 	base?: string;
@@ -52,6 +54,7 @@ export type SetSpec = {
 	elements?: SetElement[];
 };
 
+const GROUND_SURFACE: Record<string, string> = {grass: 'grass', sand: 'sand', stone: 'cobble', wood: 'planks', snow: 'snow', asphalt: 'asphalt', tiles: 'tiles', dirt: 'dirt', water: 'water'};
 const GROUND: Record<string, string> = {
 	grass: '#6CC24A', sand: '#F2DCA0', stone: '#B9B2A4', wood: '#B88A5A', snow: '#F4F8FC', asphalt: '#3A3F4A', tiles: '#E9DCC0', dirt: '#9C7A50', water: '#3FA2D8',
 };
@@ -65,7 +68,7 @@ const Prim: React.FC<{e: SetElement}> = ({e}) => {
 	const col = e.color ?? '#CCCCCC';
 	const mat = <meshStandardMaterial color={col} roughness={0.6} emissive={e.lit ? col : '#000000'} emissiveIntensity={e.lit ? 0.8 : 0} />;
 	const rot: [number, number, number] = [0, e.rot ?? 0, 0];
-	if (e.kind === 'box') return <Box size={[s[0], s[1], s[2]]} color={col} position={[p[0], p[1] + s[1] / 2, p[2]]} rotation={rot} r={Math.min(0.15, Math.min(...s) * 0.1)} emissive={e.lit ? col : undefined} emissiveIntensity={e.lit ? 0.8 : 0} />;
+	if (e.kind === 'box') return <Box size={[s[0], s[1], s[2]]} color={col} position={[p[0], p[1] + s[1] / 2, p[2]]} rotation={rot} r={Math.min(0.15, Math.min(...s) * 0.1)} emissive={e.lit ? col : undefined} emissiveIntensity={e.lit ? 0.8 : 0} texture={e.texture} />;
 	if (e.kind === 'cylinder')
 		return (
 			<mesh position={[p[0], p[1] + s[1] / 2, p[2]]} rotation={rot} castShadow receiveShadow>
@@ -166,7 +169,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			const b = xz(e.to ?? [a[0] + 10, a[2]]);
 			const {len, ang, mid} = between(a, b);
 			const h = e.height ?? 3;
-			return <Box size={[e.width ?? 0.5, h, len]} color={e.color ?? '#D9D2C3'} position={[mid[0], h / 2, mid[2]]} rotation={[0, ang, 0]} r={0.03} />;
+			return <Box size={[e.width ?? 0.5, h, len]} color={e.color ?? '#D9D2C3'} position={[mid[0], h / 2, mid[2]]} rotation={[0, ang, 0]} r={0.03} texture={e.texture ?? 'plaster'} />;
 		}
 		case 'road':
 		case 'path': {
@@ -176,7 +179,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			const w = e.width ?? (e.kind === 'road' ? 8 : 2.2);
 			return (
 				<group>
-					<Box size={[w, 0.08, len]} color={e.color ?? (e.kind === 'road' ? '#3A3F4A' : '#CFC6B4')} position={[mid[0], 0.02, mid[2]]} rotation={[0, ang, 0]} r={0.01} cast={false} />
+					<Box size={[w, 0.08, len]} color={e.color ?? (e.kind === 'road' ? '#3A3F4A' : '#CFC6B4')} position={[mid[0], 0.02, mid[2]]} rotation={[0, ang, 0]} r={0.01} cast={false} texture={e.texture ?? (e.kind === 'road' ? 'asphalt' : 'cobble')} />
 					{e.kind === 'road'
 						? Array.from({length: Math.floor(len / 6)}, (_, k) => {
 								const u = (k + 0.5) / Math.floor(len / 6);
@@ -374,7 +377,7 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 	const els = useMemo(() => spec.elements ?? [], [spec]);
 	return (
 		<group>
-			{spec.base ? <Environment env={spec.base as never} lighting={lighting} t={t} /> : <Ground color={gcol} size={spec.ground?.size ?? 320} />}
+			{spec.base ? <Environment env={spec.base as never} lighting={lighting} t={t} /> : <Ground color={gcol} size={spec.ground?.size ?? 320} surface={GROUND_SURFACE[spec.ground?.type ?? 'grass'] ?? 'ground'} />}
 			{!spec.base && spec.backdrop !== false && !spec.interior ? <Backdrop lighting={lighting} seed={7} /> : null}
 			{!spec.base && spec.grass && (spec.ground?.type ?? 'grass') === 'grass' ? <GrassField lighting={lighting} seed={5} count={300} x={[-35, 35]} z={[-35, 20]} /> : null}
 			{els.map((e, i) => (
