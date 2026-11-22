@@ -251,6 +251,18 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.armL = [-0.5, -0.25];
 			p.armR = [-0.5, 0.25];
 			break;
+		case 'ride': {
+			// on a bike: seated on the saddle, leaning in, hands on the bars, legs pedalling
+			const w = t * 9 + ph;
+			p.y = 0.3;
+			p.rotX = 0.18;
+			p.legL = -0.95 + s(w) * 0.38;
+			p.legR = -0.95 - s(w) * 0.38;
+			p.armL = [-1.2, -0.1];
+			p.armR = [-1.2, 0.1];
+			p.headX = -0.12;
+			break;
+		}
 		case 'sit':
 			p.y = -0.75;
 			p.legL = -Math.PI / 2 + s(t * 2.4 + ph) * 0.1;
@@ -824,6 +836,64 @@ const BodyAccessories: React.FC<{list: string[]; accent: string; t: number; ph: 
 	</group>
 );
 
+/** A bicycle ridden by the character (held prop 'bike' + anim 'ride'): spoked wheels that spin while
+ * the rider moves, a tube frame, saddle, bars and a turning crank. */
+const Bike: React.FC<{t: number; moving: boolean; color: string}> = ({t, moving, color}) => {
+	const spin = moving ? t * 9 : 0;
+	const tube = (a: [number, number, number], b: [number, number, number], r = 0.045, c = color) => {
+		const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+		const len = Math.hypot(d[0], d[1], d[2]);
+		const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d[0] / len, d[1] / len, d[2] / len));
+		return (
+			<mesh position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} quaternion={q} castShadow>
+				<cylinderGeometry args={[r, r, len, 10]} />
+				<meshStandardMaterial color={c} roughness={0.35} metalness={0.3} />
+			</mesh>
+		);
+	};
+	const wheel = (z: number) => (
+		<group position={[0, 0.55, z]} rotation={[spin, 0, 0]}>
+			<mesh rotation={[0, Math.PI / 2, 0]} castShadow>
+				<torusGeometry args={[0.52, 0.065, 10, 32]} />
+				<meshStandardMaterial color="#1E1E22" roughness={0.8} />
+			</mesh>
+			{Array.from({length: 8}, (_, k) => (
+				<mesh key={k} rotation={[(k / 8) * Math.PI, 0, 0]}>
+					<cylinderGeometry args={[0.012, 0.012, 1.0, 6]} />
+					<meshStandardMaterial color="#C9CDD2" metalness={0.6} roughness={0.3} />
+				</mesh>
+			))}
+		</group>
+	);
+	const crank: [number, number, number] = [0, 0.6, 0.05];
+	return (
+		<group>
+			{wheel(-0.95)}
+			{wheel(0.95)}
+			{tube([0, 0.55, -0.95], crank)}
+			{tube(crank, [0, 1.22, -0.3])}
+			{tube([0, 1.22, -0.3], [0, 1.32, 0.62])}
+			{tube(crank, [0, 1.32, 0.62])}
+			{tube([0, 1.32, 0.62], [0, 0.55, 0.95])}
+			{tube([0, 0.55, -0.95], [0, 1.22, -0.3], 0.035)}
+			{tube([0, 1.32, 0.62], [0, 1.6, 0.58], 0.04, '#2B2B2E')}
+			{tube([-0.35, 1.6, 0.58], [0.35, 1.6, 0.58], 0.035, '#2B2B2E')}
+			<mesh position={[0, 1.3, -0.33]} scale={[0.17, 0.06, 0.28]} castShadow>
+				<sphereGeometry args={[1, 14, 10]} />
+				<meshStandardMaterial color="#1E1E22" roughness={0.7} />
+			</mesh>
+			<group position={crank} rotation={[spin, 0, 0]}>
+				{[-1, 1].map((sd) => (
+					<mesh key={sd} position={[sd * 0.14, sd * 0.16, 0]}>
+						<boxGeometry args={[0.18, 0.05, 0.1]} />
+						<meshStandardMaterial color="#2B2B2E" />
+					</mesh>
+				))}
+			</group>
+		</group>
+	);
+};
+
 export type CharacterProps = {
 	character: Character;
 	actor: Actor;
@@ -1001,6 +1071,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 
 	return (
 		<group position={pos} rotation={[0, actor.rotY, 0]} scale={Math.max(0.0001, scale)}>
+			{prop === 'bike' ? <Bike t={t} moving={Boolean(actor.to || actor.path)} color={character.shirt2 ?? '#D7263D'} /> : null}
 			{/* rotation happens around (0, pivotY): feet for falls, the tucked centre for rolls */}
 			<group position={[pose.x, pose.y + pose.pivotY, pose.z]} rotation={[pose.rotX, pose.yaw, pose.rotZ]}>
 			<group position={[0, -pose.pivotY, 0]} scale={[1, pose.squash, 1]}>
@@ -1033,6 +1104,12 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 								<Box size={[0.26, 0.44, 0.06]} color="#1B1F2A" r={0.03} />
 								<Box size={[0.21, 0.36, 0.02]} color="#9FE8FF" emissive="#9FE8FF" emissiveIntensity={1.4} position={[0, 0, 0.035]} r={0.01} />
 							</group>
+						) : null}
+						{i === 1 && prop === 'ball' ? (
+							<mesh position={[0, -1.08, 0.12]} castShadow>
+								<sphereGeometry args={[0.2, 20, 14]} />
+								<meshPhysicalMaterial color="#D7263D" roughness={0.45} clearcoat={0.6} />
+							</mesh>
 						) : null}
 						{i === 1 && prop === 'cup' ? (
 							<group position={[0, -1.05, 0.2]}>

@@ -101,6 +101,16 @@ export const ANIMS = [
 	'comfort',
 	'nod',
 	'listen',
+	// pets (three/Pet.tsx): dog / cat / parrot body language
+	'wag',
+	'bark',
+	'cower',
+	'scratch',
+	'guard',
+	'sleep',
+	'jump',
+	// riding a bike (held prop 'bike')
+	'ride',
 ] as const;
 export const FX_TYPES = [
 	'orbs',
@@ -125,6 +135,7 @@ export const FX_TYPES = [
 	'water_stream',
 	'tsunami',
 	'bubbles',
+	'splash',
 ] as const;
 export const HAND_FX = ['fire', 'ice', 'zap', 'glow'] as const;
 export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder', 'stairs', 'door', 'bus', 'bike', 'ball',
@@ -133,11 +144,24 @@ export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table'
 export const characterSchema = z.object({
 	id: z.string(),
 	name: z.string(),
-	skin: z.string(),
-	shirt: z.string(),
-	pants: z.string(),
-	hair: z.string(),
-	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald', 'ponytail', 'curly', 'mohawk']),
+	skin: z.string().default('#F2D3B1'),
+	shirt: z.string().default('#3E7CB1'),
+	pants: z.string().default('#2E3440'),
+	hair: z.string().default('#2B1B12'),
+	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald', 'ponytail', 'curly', 'mohawk']).default('short'),
+	/** a pet instead of a person (three/Pet.tsx, src/assets/pets.json): species + breed preset + overrides */
+	species: z.enum(['dog', 'cat', 'parrot']).optional(),
+	breed: z.string().optional(),
+	fur: z.string().optional(),
+	fur2: z.string().optional(),
+	fur3: z.string().optional(),
+	eyes: z.string().optional(),
+	ears: z.enum(['floppy', 'pointed']).optional(),
+	pattern: z.string().optional(),
+	size: z.number().optional(),
+	tail: z.string().optional(),
+	collar: z.string().optional(),
+	accessory: z.string().optional(),
 	scale: z.number().default(1),
 	/** clothing assets (src/assets/wardrobe.json): textured garment styles + accent colour + chest print */
 	shirt2: z.string().optional(),
@@ -168,7 +192,7 @@ export const actorSchema = z.object({
 	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
 	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'ball', 'bike', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
 	propFrom: z.number().optional(),
 	propUntil: z.number().optional(),

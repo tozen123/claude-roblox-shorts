@@ -37,6 +37,10 @@ export type SetElement = {
 	walkable?: boolean;
 	/** surface texture: brick stone planks wood shingles siding cobble tiles plaster metal concrete grass dirt sand snow asphalt carpet */
 	texture?: string;
+	/** story: "breakOn": "<word>" (the planner resolves it to breakAt, absolute seconds): from then on the piece
+	 * gives way: pieces go one after another, drop to the water line, tilt and drift off with the current (+x) */
+	breakOn?: string;
+	breakAt?: number;
 };
 export type SetSpec = {
 	base?: string;
@@ -380,9 +384,27 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 			{spec.base ? <Environment env={spec.base as never} lighting={lighting} t={t} /> : <Ground color={gcol} size={spec.ground?.size ?? 320} surface={GROUND_SURFACE[spec.ground?.type ?? 'grass'] ?? 'ground'} />}
 			{!spec.base && spec.backdrop !== false && !spec.interior ? <Backdrop lighting={lighting} seed={7} /> : null}
 			{!spec.base && spec.grass && (spec.ground?.type ?? 'grass') === 'grass' ? <GrassField lighting={lighting} seed={5} count={300} x={[-35, 35]} z={[-35, 20]} /> : null}
-			{els.map((e, i) => (
-				<Element key={i} e={e} t={t} lighting={lighting} i={i} />
-			))}
+			{els.map((e, i) => {
+				if (e.breakAt === undefined || t < e.breakAt) return <Element key={i} e={e} t={t} lighting={lighting} i={i} />;
+				// breaking away: pivot about the piece itself, drop to the water line, tilt, drift downstream
+				const h = Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
+				const k = Math.max(0, t - e.breakAt - h * 0.3);
+				if (k > 7) return null;
+				const at = e.at ?? [0, 0];
+				const px = at[0] ?? 0;
+				const pz = at[at.length - 1] ?? 0;
+				const py = at.length === 3 ? at[1] : 0;
+				const drop = Math.min(1, k * 2.4);
+				const jolt = k < 0.15 ? Math.sin(k * 120) * 0.04 : 0;
+				return (
+					<group key={i} position={[px + k * (1.3 + h * 0.9) + jolt, py - drop * (py + 0.42) + Math.sin(k * 3 + i) * 0.05 * drop, pz + Math.sin(k * 0.8 + i) * 0.4 * drop]}
+						rotation={[(h - 0.5) * 1.1 * drop, (h - 0.3) * 1.4 * drop * Math.min(1, k * 0.4), Math.sin(k * 1.7 + i) * 0.35 * drop]}>
+						<group position={[-px, -py, -pz]}>
+							<Element e={e} t={t} lighting={lighting} i={i} />
+						</group>
+					</group>
+				);
+			})}
 		</group>
 	);
 };

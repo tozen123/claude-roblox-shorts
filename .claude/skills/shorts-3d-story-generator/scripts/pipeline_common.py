@@ -46,6 +46,9 @@ def _asset(name: str) -> dict:
 FACES = _asset("faces.json")
 WARDROBE = _asset("wardrobe.json")
 CHAR_LIB = _asset("characters.json")
+PETS = _asset("pets.json")
+PET_SPECIES = list(PETS["species"])
+PET_BREEDS = PETS["breeds"]
 FACE_PARAMS = [k for k in FACES["params"]]
 FACE_MOTION = [k for k in FACES["motion"]]
 FACE_STYLES = [k for k in FACES["styles"] if not k.startswith("_")]
@@ -82,8 +85,30 @@ def user_expressions() -> dict:
 CHAR_DEFAULTS = {"shirtStyle": "tee", "pantsStyle": "slacks", "face": "classic", "accessories": [], "scale": 1}
 
 
+def pet_head(c: dict) -> float:
+    """World height of a pet's head centre (Pet.tsx proportions x size)."""
+    b = PET_BREEDS.get(c.get("breed") or "", {})
+    species = c.get("species") or b.get("species") or "dog"
+    return float(PETS["species"].get(species, {}).get("head", 1.4)) * float(c.get("size") or b.get("size") or 1.0)
+
+
+def pet_head_fwd(c: dict) -> float:
+    """How far in front of its feet position a pet's head is (along its facing), world units."""
+    b = PET_BREEDS.get(c.get("breed") or "", {})
+    species = c.get("species") or b.get("species") or "dog"
+    return {"dog": 0.72, "cat": 0.4, "parrot": 0.04}.get(species, 0.6) * float(c.get("size") or b.get("size") or 1.0)
+
+
 def resolve_character(c: dict) -> dict:
-    """A story character may name a reusable "preset" and override any field."""
+    """A story character may name a reusable "preset" and override any field. A pet ("species" or a pet
+    "breed") keeps its fur fields; its "scale" is set so cameras, bubbles and looks aim at its head."""
+    if c.get("species") or c.get("breed") in PET_BREEDS:
+        b = PET_BREEDS.get(c.get("breed") or "", {})
+        out = {"species": b.get("species", "dog"), **{k: v for k, v in c.items() if k != "preset"}}
+        out.setdefault("name", out.get("id", "?").title())
+        out.setdefault("size", b.get("size", 1.0))
+        out["scale"] = round(pet_head(out) / 2.45, 3)
+        return out
     base = {}
     if c.get("preset"):
         base = dict(character_presets().get(c["preset"], {}))
@@ -96,6 +121,15 @@ def resolve_character(c: dict) -> dict:
 def validate_character(c: dict) -> list[str]:
     errs = []
     cid = c.get("id", "?")
+    if c.get("species") or c.get("breed") in PET_BREEDS:
+        sp = c.get("species") or PET_BREEDS[c["breed"]]["species"]
+        if sp not in PET_SPECIES:
+            errs.append(f"character {cid}: species {sp!r} not in {PET_SPECIES}")
+        if c.get("breed") and c["breed"] not in PET_BREEDS:
+            errs.append(f"character {cid}: breed {c['breed']!r} not in {list(PET_BREEDS)}")
+        if c.get("ears") and c["ears"] not in ("floppy", "pointed"):
+            errs.append(f"character {cid}: ears must be floppy or pointed")
+        return errs
     if c.get("preset") and c["preset"] not in character_presets():
         return [f"character {cid}: unknown preset {c['preset']!r} (python characters.py --list)"]
     r = resolve_character(c)
@@ -180,11 +214,13 @@ EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 FIGHTS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sidestep", "charge", "standoff")
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
-         "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen", "stance", "strike", "duck", "lunge"]
+         "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen", "stance", "strike", "duck", "lunge",
+         "wag", "bark", "cower", "scratch", "guard", "sleep", "jump", "ride"]
+PET_ANIMS = ["wag", "bark", "cower", "scratch", "guard", "sleep", "jump"]  # pets (Pet.tsx); people ride bikes
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
-      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles"]
+      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles", "splash"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "none"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",

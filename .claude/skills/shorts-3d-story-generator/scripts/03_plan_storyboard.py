@@ -187,18 +187,22 @@ class Planner:
                 actor["_rotFixed"] = True  # an authored angle beats automatic facing
             if a.get("_exit"):
                 actor["_exit"] = True
+            if a.get("contact"):
+                actor["_contact"] = True  # meant to touch / bump into someone (a dog slamming into legs)
             if mv in ("exit_left", "exit_right", "flee", "rise", "retreat"):
                 actor["_left"] = True
             if a.get("move") in ("climb_up", "climb_down", "stairs_up"):
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
+            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run", "ride", "lunge", "jump") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
                 rot = math.atan2(to[0] - pos[0], to[2] - pos[2])  # walkers face where they are going
                 actor["rotY"] = round(rot, 3)
             for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach", "faceTo"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
+            if isinstance(actor.get("reach"), str):  # shorthand "reach": "<id>" = a hand on their shoulder
+                actor["reach"] = {"to": actor["reach"], "point": "shoulder", "hand": "R"}
             if mv in ("drop_in", "sky_drop"):
                 # gravity drop onto the mark: ease-in fall, impact at at+0.6 (landing pose / topple)
                 hi = 11.0 if mv == "drop_in" else 8.0
@@ -292,11 +296,13 @@ class Planner:
                 self.ensure_char(pid)
                 out.append(bg)
                 here.add(pid)
-        for a in out:
-            if a.get("_left"):
-                self.stage_mem.pop(a["id"], None)
-            elif not a.get("_crowd"):
-                self.stage_mem[a["id"]] = {"end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]), "actor": dict(a)}
+        def remember(items):
+            for a in items:
+                if a.get("_left"):
+                    self.stage_mem.pop(a["id"], None)
+                else:
+                    self.stage_mem[a["id"]] = {"end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]), "actor": dict(a)}
+        remember(out)
 
         # focus = centroid of the principal actors (mid-path if they move)
         prin = [a for a in out if not a.get("extra")] or out
@@ -317,8 +323,11 @@ class Planner:
         k = int(v.get("crowd", 0))
         tags = v.get("crowd_tags")
         r = random.Random(len(self.shots) * 13 + k)
+        crowd_new = []
         for j in range(k):
             cid = f"npc{10 + j}"
+            if any(a["id"] == cid for a in out):
+                continue  # already standing in this set (the crowd of an earlier line stays; it is not regenerated)
             self.ensure_char(cid)
             back = 0.8 if not main else 2.8
             c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 2.2, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
@@ -327,6 +336,9 @@ class Planner:
             if tags and self.show_tags:
                 c["tag"] = {"text": str(tags[j % len(tags)] if isinstance(tags, list) else r.randint(120, 9800)), "color": "#7CF9FF", "size": 0.8}
             out.append(c)
+            crowd_new.append(c)
+        if v.get("linger", True):
+            remember(crowd_new)
         self.cont = {a["id"]: {"env": env, "t": be, "end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]),
                                "actor": dict(a), "left": bool(a.get("_left"))}
                      for a in out if not a.get("extra")}
@@ -402,6 +414,15 @@ class Planner:
         c, s_ = math.cos(cam.get("yaw", 0.0)), math.sin(cam.get("yaw", 0.0))
         return [f[0] + ox * c + oz * s_, f[1] + (fr[1] + to[1]) / 2 * sz, f[2] - ox * s_ + oz * c], [f[0], f[1] + ly * sz, f[2]]
 
+    def body_r(self, a: dict) -> float:
+        """Footprint radius relative to a person (1.0): pets by species x size."""
+        c = self.chars.get(a["id"]) or {}
+        if not c.get("species"):
+            return float(a.get("scale") or 1.0)
+        b = C.PET_BREEDS.get(c.get("breed") or "", {})
+        size = float(c.get("size") or b.get("size") or 1.0)
+        return {"dog": 0.62, "cat": 0.4, "parrot": 0.22}.get(c["species"], 0.6) * size
+
     def scale_of(self, a: dict) -> float:
         return float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or self.npcs.get(a["id"]) or {}).get("scale") or 1.0)
 
@@ -414,9 +435,15 @@ class Planner:
             a = spk or (mains[tight_i % len(mains)] if preset == "tight_face" else mains[0])
             p = lerp3(a["pos"], a.get("to", a["pos"]), frac)
             sc = float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or {}).get("scale") or 1.0)
-            y = p[1] + (-0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0) - (1 - sc) * 2.4
+            pet_ = bool((self.chars.get(a["id"]) or {}).get("species"))
+            y = p[1] + (0.0 if pet_ else -0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0) - (1 - sc) * 2.4
             spread = max(abs(m["pos"][0] - mains[0]["pos"][0]) for m in mains)
             if preset == "tight_face" or len(mains) == 1 or spread > 3.2:  # far apart (standoff): a 9:16 frame holds one hero
+                pc = self.chars.get(a["id"]) or {}
+                if pc.get("species"):  # a pet's face is in front of its feet (less so sitting); lower when it lies or cowers
+                    fw = C.pet_head_fwd(pc) * {"sit": 0.28, "talk": 0.28, "scratch": 0.2}.get(a["anim"], 1.0)
+                    p = [p[0] + math.sin(a["rotY"]) * fw, p[1], p[2] + math.cos(a["rotY"]) * fw]
+                    y += C.pet_head(pc) * ({"lie": 0.6, "sleep": 0.55, "cower": 0.72, "sad": 0.9, "scratch": 1.25}.get(a["anim"], 1.0) - 1.0)
                 cam["focus"] = [p[0], round(y, 3), p[2]]
                 cam["yaw"] = round(max(-1.1, min(1.1, a["rotY"] * 0.85)), 3) if abs(a["rotY"]) < 2 else round(a["rotY"], 3)
                 if spread > 3.2 and abs(a["rotY"]) < 2:
@@ -458,13 +485,19 @@ class Planner:
         framed = [a for a in mains if math.hypot(a["pos"][0] - cam["focus"][0], a["pos"][2] - cam["focus"][2]) < 1.2] if close_ else mains
         big = max([float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or self.npcs.get(a["id"]) or {}).get("scale") or 1.0)
                    for a in framed] or [1.0])
-        if big > 1.2:
+        if big > 1.2 or big < 0.8:  # giants: back off and rise; small subjects (pets, babies): come down and closer
+            big = max(0.4, big)
             if close_:
                 # close shots scale the whole framing with the giant (distance, height, look point),
                 # so undo the per-scale head lift added above
                 cam["size"] = round(big, 2)
                 if preset != "over_the_shoulder":
                     cam["focus"] = [cam["focus"][0], round(cam["focus"][1] - (big - 1) * 2.4, 3), cam["focus"][2]]
+                    if any((self.chars.get(x["id"]) or {}).get("species") for x in framed):
+                        # a pet's head is small for its body: pull back a little, keep the look on the eyes
+                        sz2 = round(big * 1.35, 2)
+                        cam["focus"][1] = round(cam["focus"][1] - 2.47 * (sz2 - big), 3)
+                        cam["size"] = sz2
             else:
                 cam["size"] = round(big * 0.85, 2)
         return cam
@@ -512,11 +545,16 @@ class Planner:
             first: dict[str, tuple] = {}
             left: set = set()
             moved: dict[str, tuple] = {}  # id -> (authored pos, shift): later lines of the same staging follow it
+            seen: set = set()
             last_focus = None
             for k, (bi, _, acts, v, carried) in enumerate(run):
                 if carried and k:
                     acts = run[k][2] = [dict(a) for a in run[k - 1][2]]  # a carried cast follows its shift
                 elif any(a["id"] in moved for a in acts):
+                    d0 = next(moved[a["id"]][1] for a in acts if a["id"] in moved)
+                    for a in acts:  # a newcomer in a moved staging moves with it (keeps its place in the group)
+                        if a["id"] not in homes and a["id"] not in moved and "pos" in a:
+                            moved[a["id"]] = (list(a["pos"]), d0)
                     for a in acts:
                         o, d = moved.get(a["id"], (None, None))
                         if o is not None and "pos" in a and math.hypot(a["pos"][0] - o[0], a["pos"][2] - o[2]) < 0.3:
@@ -540,7 +578,7 @@ class Planner:
                         cz = sum(a["pos"][2] for a in acts) / len(acts)
                         pv = last_focus or (cx, cz)
                         free = [d for d in self.STAGE_STEPS if inside(d) and not clash(d)]
-                        d = min(free, key=lambda d: math.hypot(cx + d[0] - pv[0], cz + d[1] - pv[1]) + 0.01 * self.STAGE_STEPS.index(d)) if free else None
+                        d = min(free, key=lambda d: math.hypot(cx + d[0] - pv[0], cz + d[1] - pv[1]) + 1.5 * abs(d[1]) + 0.01 * self.STAGE_STEPS.index(d)) if free else None
                         if d:
                             for a in acts:
                                 moved[a["id"]] = (list(a["pos"]), d)
@@ -558,9 +596,10 @@ class Planner:
                         continue
                     if "pos" in a:
                         homes[a["id"]] = list(a.get("to") or a["pos"])
-                    if a["id"] not in first and a["id"] not in left and "pos" in a and "to" not in a \
-                            and a.get("move") not in moving and a.get("anim") not in ("walk", "run", "fly", "fall"):
-                        first[a["id"]] = (k, a)
+                    if a["id"] not in seen and a["id"] not in left and "pos" in a and "to" not in a \
+                            and a.get("move") not in moving and a.get("anim") not in ("walk", "run", "fly", "fall", "lunge", "jump"):
+                        first[a["id"]] = (k, a)  # only someone whose FIRST appearance here is standing still waits for it
+                    seen.add(a["id"])
             for k, (bi, _, acts, v, _c) in enumerate(run):
                 ids = {a["id"] for a in acts}
                 fut = [dict(a) for pid, (k1, a) in first.items() if k1 > k and pid not in ids]
@@ -572,7 +611,23 @@ class Planner:
         starts = {run[0][0] for run in runs}
         return shifted, future, starts
 
+    def word_time(self, phrase: str) -> float | None:
+        """Start time of the first occurrence of a word / phrase in the narration."""
+        toks = [clean(x) for x in phrase.split() if clean(x)]
+        ws = [clean(w["text"]) for w in self.words]
+        for i in range(len(ws) - len(toks) + 1):
+            if ws[i:i + len(toks)] == toks:
+                return float(self.words[i]["start"])
+        return None
+
     def plan(self) -> dict:
+        # set pieces that break on a word of the narration (a bridge giving way on "Crack!")
+        for spec in self.sets.values():
+            for e in spec.get("elements", []):
+                if e.get("breakOn") and "breakAt" not in e:
+                    tb = self.word_time(e["breakOn"])
+                    if tb is not None:
+                        e["breakAt"] = round(tb, 3)
         beats_t = self.ts["beats"]
         sbeats = self.story["beats"]
         self.stage_moves: list[str] = []
@@ -837,7 +892,7 @@ class Planner:
                         t0, t1 = a["tag"]["from"], a["tag"]["to"]
                         x["tag"] = {**a["tag"], "from": round(t0 + (t1 - t0) * f0, 2), "to": round(t0 + (t1 - t0) * f1, 2)}
                     sub.append(x)
-                same_ok = j == 0 and bool(self.shots) and self.shots[-1]["env"] != env
+                same_ok = (j == 0 and bool(self.shots) and self.shots[-1]["env"] != env) or (j == 0 and len(v.get("cameras") or []) == 1)  # one authored camera wins on the line's first shot
                 preset = self.pick_camera(pool, j, n_main, len(actors), act, same_ok)
                 speaker = next((u["actor"] for u in ui if u["type"] == "bubble" and u["start"] < s1 and u["end"] > s0), None)
                 cam = self.camera_for(preset, sub, n_main, focus, tight_i, (f0 + f1) / 2, speaker)
@@ -863,7 +918,17 @@ class Planner:
                             p = a["pos"]
                             k = ((p[0] - cp[0]) * dx + (p[2] - cp[2]) * dz) / L
                             return -0.1 < k < 0.82 and math.hypot(p[0] - cp[0] - k * dx, p[2] - cp[2] - k * dz) < 1.5
-                        sub = [a for a in sub if not (a.get("extra") and not a.get("_crowd") and in_line(a))]
+                        if any(a.get("extra") and in_line(a) for a in sub):
+                            base_yaw = cam.get("yaw", 0.0)
+                            for dy in (0.35, -0.35, 0.7, -0.7, 1.0, -1.0):
+                                cam["yaw"] = round(base_yaw + dy, 3)
+                                cp, lk = self.cam_points(cam)
+                                dx, dz = lk[0] - cp[0], lk[2] - cp[2]
+                                L = dx * dx + dz * dz or 1.0
+                                if not any(a.get("extra") and in_line(a) for a in sub):
+                                    break
+                            else:
+                                cam["yaw"] = base_yaw  # no clear angle: keep the shot, everyone stays visible
                 if preset == "tight_face":
                     tight_i += 1
                 self.prev_cam = cam["preset"]
@@ -877,6 +942,7 @@ class Planner:
                     "life": v.get("life", 1.0),
                     "ui": [], "text": sb["text"] if j == 0 else "",
                     **({"_stage_reset": True} if j == 0 and v.get("_stage_reset") else {}),
+                    **({"_tr": v["transition"]} if j == 0 and v.get("transition") else {}),
                 })
             if last_beat:
                 self.shots[-1]["end"] = round(self.duration, 3)
@@ -1146,6 +1212,19 @@ class Planner:
             return (bx.get("x", [sx - 22, sx + 22]) + bx.get("z", [sz - 9, sz + 10])), self.custom_obstacles(spec)
         return self.ENV_BOUNDS.get(env, (-25, 25, -10, 10)), self.ENV_OBSTACLES.get(env, [])
 
+    def walkable_decks(self, env: str) -> list:
+        """Footprints of walkable surfaces (bridge planks, docks, stages): people may stand there even
+        when it is over water or another obstacle."""
+        out = []
+        for e in (self.sets.get(env) or {}).get("elements", []):
+            if not e.get("walkable") or not e.get("size"):
+                continue
+            at = e.get("at") or [0, 0]
+            x, z = (at[0], at[-1]) if len(at) in (2, 3) else (0, 0)
+            w, dd = e["size"][0], e["size"][-1]
+            out.append((x - w / 2, z - dd / 2 - 0.05, x + w / 2, z + dd / 2 + 0.05))
+        return out
+
     @staticmethod
     def custom_obstacles(spec: dict) -> list:
         """Rough footprints of a custom set's solid elements."""
@@ -1180,12 +1259,15 @@ class Planner:
         ends); an exit that would hit a corridor wall becomes walking away down the corridor; two
         unrelated characters never overlap."""
         (x0, x1, z0, z1), obst = self.set_bounds(env)
+        decks = self.walkable_decks(env)
 
         def fix(q):
             if q is None:
                 return q
             x, y, z = q
             x, z = min(max(x, x0), x1), min(max(z, z0), z1)
+            if any(ax <= x <= bx and az <= z <= bz for (ax, az, bx, bz) in decks):
+                return [round(x, 3), y, round(z, 3)]  # standing on a bridge / dock / stage over an obstacle
             for (ax, az, bx, bz) in obst:
                 m = 0.55
                 if ax - m < x < bx + m and az - m < z < bz + m:
@@ -1226,7 +1308,12 @@ class Planner:
                     pth["from"] = [ff[0], f[1], ff[2]]
                 pth["to"] = fix(t_)
         mains = [a for a in out if not a.get("extra")]
-        MIN = 2.2  # an R6 body with arms is ~2.1 wide
+        MIN = 2.2  # an R6 body with arms is ~2.1 wide; pets are smaller (body radius relative to a person)
+
+        def sep(a, b) -> float:
+            if abs(a["pos"][1] - b["pos"][1]) > 1.2:
+                return 0.0  # one is up on the other (a parrot on a shoulder) or on another level
+            return MIN * (self.body_r(a) + self.body_r(b)) / 2
 
         def end_of(a):
             return (a.get("path") or {}).get("to") or a.get("to")
@@ -1251,8 +1338,9 @@ class Planner:
                 dx = b["pos"][0] - a["pos"][0]
                 dz = b["pos"][2] - a["pos"][2]
                 dist = math.hypot(dx, dz)
-                if dist < MIN:
-                    push = (MIN - dist) / 2 + 0.01
+                need = sep(a, b)
+                if dist < need:
+                    push = (need - dist) / 2 + 0.01
                     sgn = 1 if dx >= 0 else -1
                     a["pos"] = fix([a["pos"][0] - sgn * push, a["pos"][1], a["pos"][2]])
                     b["pos"] = fix([b["pos"][0] + sgn * push, b["pos"][1], b["pos"][2]])
@@ -1264,13 +1352,14 @@ class Planner:
                 if ea and eb:  # two walkers must not finish on top of each other
                     ddx, ddz = eb[0] - ea[0], eb[2] - ea[2]
                     d2 = math.hypot(ddx, ddz)
-                    if d2 < MIN:
+                    if d2 < need:
                         sgn = 1 if (ddx if abs(ddx) > 1e-3 else dx) >= 0 else -1
-                        set_end(b, [round(eb[0] + sgn * (MIN - d2 + 0.01), 3), eb[1], eb[2]])
+                        set_end(b, [round(eb[0] + sgn * (need - d2 + 0.01), 3), eb[1], eb[2]])
                 # and must not pass through each other on the way: step b aside (toward camera)
                 worst = min(math.hypot(at_time(a, k / 8)[0] - at_time(b, k / 8)[0], at_time(a, k / 8)[2] - at_time(b, k / 8)[2]) for k in range(9))
-                if worst < 1.6 and (end_of(a) or end_of(b)):
-                    side = 1.7 - worst
+                lim = 1.6 * need / MIN
+                if worst < lim and (end_of(a) or end_of(b)) and not (a.get("_contact") or b.get("_contact")):
+                    side = lim + 0.1 - worst
                     b["pos"] = [b["pos"][0], b["pos"][1], round(b["pos"][2] + side, 3)]
                     if b.get("path"):
                         b["path"]["from"] = [b["path"]["from"][0], b["path"]["from"][1], round(b["path"]["from"][2] + side, 3)]
@@ -1441,12 +1530,14 @@ class Planner:
                     tr = scene_tr(pr, sh)
             elif bubble_start:
                 tr = "cut"
+            elif first_of_moment and math.hypot(sh["camera"]["focus"][0] - pr["camera"]["focus"][0], sh["camera"]["focus"][2] - pr["camera"]["focus"][2]) > 1.2:
+                tr = "pan"  # a new subject in the same place: glide over to them (they were already standing there)
             elif first_of_moment:
                 tr = "pan" if pans_row < 2 else "cut"
             else:
                 tr = "pan" if (k % 2 == 0 and pans_row < 1 and sh["end"] - sh["start"] > 1.2) else "cut"
             pans_row = pans_row + 1 if tr == "pan" else 0
-            sh["transition"] = tr
+            sh["transition"] = sh.pop("_tr", None) or tr  # an authored "transition" on the beat wins
 
     def enforce_hook(self) -> None:
         """Hard guarantee: first cut < 3.5s and >= 2 cuts in the first 5s (split shots if a beat ran long)."""

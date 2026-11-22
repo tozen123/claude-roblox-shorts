@@ -6,6 +6,7 @@ import {AudioTrack} from './audio/AudioTrack';
 import {Ambience} from './three/Ambience';
 import {registerExpressions} from './three/faces';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
+import {Pet} from './three/Pet';
 import {CameraRig, projectToScreen} from './three/CameraRig';
 import {SceneWipe} from './three/SceneWipe';
 import {transitionState} from './three/transitions';
@@ -249,6 +250,8 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				<group position={[0, floorY, 0]}>
 					{shot.actors.map((a, i) => {
 						const c = charMap.get(a.id);
+						if (c && c.species)
+							return <Pet key={`${a.id}-${i}`} character={c} actor={a} t={t} p={p} index={i} shotStart={shot.start} lookTarget={lookTargetFor(a)} talking={speaker?.actor === a.id} />;
 						return c ? (
 							<BlockyCharacter
 								key={`${a.id}-${i}`}

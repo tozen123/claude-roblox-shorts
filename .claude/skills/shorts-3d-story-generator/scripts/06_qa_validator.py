@@ -89,6 +89,12 @@ class QA:
         self.results: list[dict] = []
         self.metrics: dict = {}
 
+    def body_r(self, cid: str) -> float:
+        c = next((x for x in self.sb.get("characters", []) if x["id"] == cid), {})
+        if not c.get("species"):
+            return 1.0
+        return {"dog": 0.62, "cat": 0.4, "parrot": 0.22}.get(c["species"], 0.6) * float(c.get("size") or 1.0)
+
     def check(self, group: str, name: str, ok: bool, value, target: str) -> bool:
         self.results.append({"group": group, "check": name, "pass": bool(ok), "value": value, "target": target})
         if self.verbose or not ok:
@@ -218,8 +224,13 @@ class QA:
         longest = max(lens)
         self.check(g, "no shot longer than 3.5 s", longest <= MAX_SHOT, f"max {longest:.2f}s, median {float(np.median(lens)):.2f}s, {len(shots)} shots", f"<= {MAX_SHOT}s")
         self.check(g, "cut rhythm (median shot length)", 1.2 <= float(np.median(lens)) <= 3.0, f"{float(np.median(lens)):.2f}s", "1.2-3.0s")
+        # a jump cut = same preset on the same subject; the same framing on ANOTHER subject (shot /
+        # reverse shot: the boy, then the dog he rejects) is a real cut
+        def subj_far(a, b):
+            fa, fb = a["camera"]["focus"], b["camera"]["focus"]
+            return math.hypot(fa[0] - fb[0], fa[2] - fb[2]) > 1.2 or abs(a["camera"].get("yaw", 0) - b["camera"].get("yaw", 0)) > 0.6
         same = [shots[i]["id"] for i in range(1, len(shots)) if shots[i]["camera"]["preset"] == shots[i - 1]["camera"]["preset"]
-                and shots[i]["env"] == shots[i - 1]["env"]]
+                and shots[i]["env"] == shots[i - 1]["env"] and not subj_far(shots[i], shots[i - 1])]
         self.check(g, "consecutive shots change camera preset", not same, "all distinct" if not same else f"repeats at {same[:6]}", "0 repeats")
         # continuity: an actor who already arrived must not enter again in the next moment of the same set
         replays = []
@@ -251,7 +262,12 @@ class QA:
                     close = min(((p0[0] - p1[0]) ** 2 + (p0[2] - p1[2]) ** 2) ** 0.5, ((e0[0] - e1[0]) ** 2 + (e0[2] - e1[2]) ** 2) ** 0.5)
                     # interacting pairs (touch / face-to-face) may stand closer than strangers
                     hold = any(a.get("reach") or a.get("lookAt") in (ids[i], ids[j]) for a in mains if a["id"] in (ids[i], ids[j]))
-                    if close < (0.9 if hold else 1.6):
+                    # pets are smaller than people; a pet perched up on someone is not an overlap
+                    ai, aj = next(a for a in mains if a["id"] == ids[i]), next(a for a in mains if a["id"] == ids[j])
+                    if abs(ai["pos"][1] - aj["pos"][1]) > 1.2 or ai.get("_contact") or aj.get("_contact"):
+                        continue  # perched up on someone, or meant to touch (a dog slamming into legs)
+                    k = (self.body_r(ids[i]) + self.body_r(ids[j])) / 2
+                    if close < (0.9 if hold else 1.6) * k:
                         overlaps.append(f"{ids[i]}+{ids[j]}@{s['start']:.1f}s")
         self.check(g, "characters never overlap (bodies)", not overlaps, "none" if not overlaps else ", ".join(overlaps[:6]), "0 overlaps")
         self.check(g, "no replayed entrances (continuity)", not replays, "none" if not replays else ", ".join(replays[:6]), "0 replays")

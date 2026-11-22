@@ -170,7 +170,11 @@ in that set is already standing at their mark, and everyone who was there stays 
 vanishing or popping in. People who walk, run, drop or portal in still make their entrance.
 - A line whose cast is all new and would stand on someone else gets moved, as a group, to the free mark
   nearest the last subject, so the pan is short. Later lines of that staging follow the move.
-- A bystander standing between a close camera and its subject steps out of that one shot.
+- Background crowds (`crowd`) are part of the stage too: generated once, then they stay where they stood for the
+  rest of the set (a later line never regenerates or swaps them).
+- Newcomers are given marks beside the people already there (side by side, so the camera pans), never behind them.
+- Nobody is ever removed from a shot: if a bystander blocks a close camera, the camera orbits to a clear angle.
+- A new subject in the same place is always a camera pan, not a cut.
 - The same person at another age (`same_as`) arriving starts a fresh stage and is a cut, not a pan.
 - `"linger": false` on a beat gives an empty shot.
 
@@ -195,14 +199,15 @@ beat or moment turns inference off.
 | `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`neutral happy excited sad shocked crying angry worried determined scared smug laughing love confused sleepy embarrassed furious surprised`, or a custom one), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
 | `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
 | action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
-| more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack`), `move` (+ `drop_in portal_in sky_drop flee`) |
+| more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack ball bike`), `move` (+ `drop_in portal_in sky_drop flee`), `contact: true` (meant to bump into someone: a dog slamming into legs), `reach: "<id>"` (shorthand for a hand on their shoulder). Riding: `"anim": "ride", "prop": "bike"` with `pos`/`to` (spinning wheels, pedalling, faces where it rides) |
+| beat keys | `"transition": "cut"` (or `pan whip zoom dip_black dip_white sky floor pass`) forces how the line's first shot begins, e.g. a hard cut + lightning for a sudden disaster instead of an automatic sky tilt |
 | `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder stairs door bus bike ball books dog cat pumpkin gift trophy boat tree bench sign`; `at: [x, z]` to place exactly |
 | `interaction` | `{"type": "hug", "a": "max", "b": "eli"}` — `hug hold_hands give high_five push whisper comfort laugh_at turn_away walk_together fly_together look_at` (+ `"prop": "cup"` for give). Staged with distance, facing, eye contact, complementary poses, timed hand-off, and hand **contact points** (palms meet / rest on a shoulder / against a chest / around a back) solved per arm so hands touch the partner's surface and never sink into the body. Also inferred from the line ("hugged", "gave", "pushed", "laughed at", "didn't look down"...) |
 | fights | `interaction` types `grab strike kick dodge roll_under misdirect sidestep charge standoff` — choreographed in profile with exact distances, one-shot anims (`stance strike duck lunge` + `roll kick hit fall`), knockback, impact burst/shake/foley on the hit. `"on": "<word>"` = when it starts, `"hit": "<word>"` = the impact word (e.g. `{"type": "charge", "a": "kai", "b": "boss", "on": "Three", "hit": "Crack!"}`); `misdirect` takes `"c"` (the ally who takes the blow). A held prop on the victim of a `charge` shatters. Inferred from "grabbed my arm", "rolled under", "hit his friend instead", "stepped left", "kicked", "punched". Give every fight beat its own interaction (one per moment) — a fight is a sequence of moves, not two people standing |
 | acting | actors look at whoever speaks / their partner automatically; `lookAt: "id"` to force it; `faceTo: "id"` turns the whole body (attack/defence anims with a `lookAt` turn automatically, the one attacked turns back to the attacker, walkers face where they go, an explicit `rotY` wins); someone in the previous shot of the same set stays as background instead of vanishing (`"linger": false` to drop them); held weapons (sword spear hammer bow shield lantern) use a Roblox tool-hold pose; `exprTimeline: [{"t": 12.3, "e": "crying"}]`; anims `nod listen hug give receive high_five push whisper comfort`; held props `cup umbrella` |
 | `life` | background-people density 0..1 (default 1; lonely lines like "alone" drop it to 0) |
 | `moments` | `on` may be a phrase (`"Their leader"`) to pick the right occurrence; `[{"on": "Mrs.", "env": "...", "actors": [...], "cameras": [...], "fx": [...]}]` — a new shot set starting at that word |
-| `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`; dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
+| `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`, `splash` (big water impact + floating debris; dict form with `"at"`); dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |
 | `sfx` | `whoosh magic_chime pop phone_buzz text_ding thunder crowd_cheer sad_sting impact heartbeat boom riser fire ice zap punch thud poof`, or `{"name":"boom","on":"zero"}` (actions add their own) |
 
@@ -244,6 +249,22 @@ beat or moment turns inference off.
   shingles siding tiles plaster metal carpet water. Houses get siding/brick and shingles; buildings get
   brick/concrete. Ground types are textured automatically.
 
+### Pets (dog / cat / parrot) — `remotion-app/src/three/Pet.tsx`, breeds in `assets/pets.json`
+
+```json
+{"id": "milo", "name": "Milo", "species": "dog", "breed": "mutt", "collar": "#D7263D", "size": 0.8}
+```
+
+- **Look:** smooth, fur-textured animals, never blocks. Ellipsoid/capsule bodies carry a procedural fur map (strands, belly gradient, breed pattern) on a sheen material.
+- **Breeds:** mutt, husky, retriever, dalmatian, pug, white_cat, tabby, black_cat, parrot, macaw. Any field can be overridden: `fur fur2 fur3 eyes ears(floppy|pointed) pattern(mutt husky solid spots mask tabby feather) size tail collar accessory(bow)`.
+- **Animated face:** the people's expression system (`expression`, `exprTimeline`) drives real 3D eyes that blink, dart and follow `lookAt`, plus lids, brows, the jaw (pant, bark, hiss), tongue, fangs on a snarl and tears.
+- **Body language follows the emotion:** happy = tail wagging fast and panting; sad = head and ears low, tail down; scared = crouch, tremble, tail tucked, ears pinned.
+- **Anims:** `idle sit lie sleep walk run wag bark cower scratch guard jump lunge fall hit talk`, plus `fly` for parrots. `prop: "ball"` carries a ball in the mouth.
+- **Staging:**
+  - A parrot perches on a shoulder with `pos` y ≈ 2.1 beside its owner.
+  - Pets stand closer to people than people do to each other (spacing scales with body size), and close shots aim at the pet's face.
+- **Preview for free:** `python "$S/pet_lab.py" --preview mutt,husky --anims sit,wag,bark,cower --expressions happy,sad --close` (or `--preview-story <wd>`).
+
 ### Custom sets — the scene kit (`"sets"`, rendered by `remotion-app/src/three/CustomSet.tsx`)
 
 ```json
@@ -270,8 +291,9 @@ beat or moment turns inference off.
   bench lamp lamp_row sign balloons bunting string_lights glow light grass`.
 - `at` is `[x, z]` (ground) or `[x, y, z]`; lines (`wall road path fence river bridge *_row string_lights`) go `at`→`to`.
 - Solid elements (house, building, wall, rock, tree, pool, water, stall, car, water_tower…) become
-  obstacles: the planner keeps every character out of them and inside `bounds`. Houses / house rows take `"lit": false` for a blackout (all windows dark). Mark one `"walkable": true`
-  when the action happens in/on it (the pool they splash into, a stage).
+  obstacles: the planner keeps every character out of them and inside `bounds`. Houses / house rows take `"lit": false` for a blackout (all windows dark). Any top-level piece can take `"breakOn": "<word>"`: from that word of the narration the piece gives way (pieces go one after another, drop to the water line, tilt and drift off with the current). It is for a bridge breaking, a dam bursting or a wall collapsing in the same shot, with the actors still in it (no set swap). Mark one `"walkable": true`
+  when the action happens in/on it (the pool they splash into, a stage). A walkable box over an obstacle (bridge planks over a creek,
+  a dock over water) lets people stand on it even though the water underneath is solid.
 - Check the result for free before Stage 3: `python "$S/set_preview.py" --workdir shorts-output/<slug>`
   (wide + two-shot of every set → `set_preview/sheet.png`, ~20 s).
 

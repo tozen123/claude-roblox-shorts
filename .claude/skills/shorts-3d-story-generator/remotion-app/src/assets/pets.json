@@ -1,0 +1,20 @@
+{
+  "_doc": "Pet assets drawn by remotion-app/src/three/Pet.tsx: smooth, fur-textured animals (not blocks) with a real animated face (3D eyes that blink and dart, eyelids, brows, jaw, tongue, tears) and body language driven by the same expressions as people (ears, tail, posture). A story character becomes a pet with \"species\" (+ optional \"breed\" preset); any field can be overridden: fur, fur2, fur3, eyes, ears, pattern, size, collar, accessory.",
+  "species": {
+    "dog": {"anims": ["idle", "sit", "lie", "sleep", "walk", "run", "wag", "bark", "cower", "scratch", "guard", "jump", "lunge", "fall", "hit", "talk", "sad", "cheer", "laugh"], "head": 1.42},
+    "cat": {"anims": ["idle", "sit", "lie", "sleep", "walk", "run", "guard", "cower", "jump", "lunge", "talk", "sad", "wag", "bark"], "head": 0.85},
+    "parrot": {"anims": ["idle", "sit", "talk", "fly", "bark", "cheer", "laugh", "sad", "cower", "guard", "walk", "jump"], "head": 0.75}
+  },
+  "breeds": {
+    "mutt": {"species": "dog", "fur": "#8A5A34", "fur2": "#D9B48A", "eyes": "#3B2412", "ears": "floppy", "pattern": "mutt", "size": 0.85, "tail": "medium"},
+    "husky": {"species": "dog", "fur": "#7F8A96", "fur2": "#F4F6F8", "eyes": "#6EC6FF", "ears": "pointed", "pattern": "husky", "size": 1.3, "tail": "fluffy"},
+    "retriever": {"species": "dog", "fur": "#D9A441", "fur2": "#F2D08A", "eyes": "#3B2412", "ears": "floppy", "pattern": "solid", "size": 1.15, "tail": "fluffy"},
+    "dalmatian": {"species": "dog", "fur": "#F7F7F2", "fur2": "#FFFFFF", "fur3": "#151515", "eyes": "#3B2412", "ears": "floppy", "pattern": "spots", "size": 1.1, "tail": "medium"},
+    "pug": {"species": "dog", "fur": "#D8B98C", "fur2": "#E9D3AE", "fur3": "#2A2420", "eyes": "#1E140C", "ears": "floppy", "pattern": "mask", "size": 0.65, "tail": "curl"},
+    "white_cat": {"species": "cat", "fur": "#FAFAFA", "fur2": "#FFFFFF", "eyes": "#4FA3FF", "ears": "pointed", "pattern": "solid", "size": 1.0},
+    "tabby": {"species": "cat", "fur": "#C98B4A", "fur2": "#F1D3A8", "fur3": "#7A4A22", "eyes": "#7BC043", "ears": "pointed", "pattern": "tabby", "size": 1.0},
+    "black_cat": {"species": "cat", "fur": "#22232A", "fur2": "#33343C", "eyes": "#F4D03F", "ears": "pointed", "pattern": "solid", "size": 1.0},
+    "parrot": {"species": "parrot", "fur": "#2BB24C", "fur2": "#E63946", "fur3": "#FFD23F", "eyes": "#141414", "pattern": "feather", "size": 1.0},
+    "macaw": {"species": "parrot", "fur": "#D7263D", "fur2": "#2E86DE", "fur3": "#FFD23F", "eyes": "#141414", "pattern": "feather", "size": 1.15}
+  }
+}

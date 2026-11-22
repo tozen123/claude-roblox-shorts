@@ -293,3 +293,30 @@ export const Bubbles: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 		</group>
 	);
 };
+
+/** splash:  a big water impact at a point (something breaks / falls into the water): two waves of
+ * droplets, a foam ring, mist, and wooden debris carried off by the current (+x) — e.g. a bridge
+ * breaking into a flooded creek. */
+export const SplashFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const at = add(fx.from ?? [0, 0.3, 0], [0, floorY, 0]);
+	const age = t - (fx.start ?? shotStart);
+	if (age < 0) return null;
+	return (
+		<group>
+			<Splash at={at} age={age} size={1.7} seed={3} />
+			<Splash at={[at[0] + 0.8, at[1], at[2] + 0.4]} age={age - 0.18} size={1.2} seed={9} />
+			{Array.from({length: 5}, (_, i) => {
+				const k = Math.max(0, age - 0.1 * i);
+				const x = at[0] - 0.8 + i * 0.4 + k * (1.6 + hash(i) * 0.8);
+				const bob = Math.sin(k * 3 + i) * 0.08;
+				const tilt = Math.sin(k * 1.7 + i) * 0.35;
+				return (
+					<mesh key={i} position={[x, at[1] - 0.1 + bob + Math.max(0, 0.6 - k) * (0.8 - 0.5 * i * 0.2), at[2] + (hash(i * 3) - 0.5) * 1.2]} rotation={[tilt, hash(i * 7) * 3, tilt * 0.5]} castShadow>
+						<boxGeometry args={[1.1 + hash(i) * 0.6, 0.12, 0.42]} />
+						<meshStandardMaterial color="#6B4A2E" roughness={0.85} />
+					</mesh>
+				);
+			})}
+		</group>
+	);
+};
