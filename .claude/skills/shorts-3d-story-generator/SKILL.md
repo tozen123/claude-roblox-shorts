@@ -43,6 +43,20 @@ tell the user it is preview-quality only.
    - Voice of the references: first person by default ("Me? I…"), sentences 3–9 words, concrete
      nouns, a funny Act 1 even in sad stories, original lines only (never copy reference scripts).
    - Follow the retention rules (a new reveal every 10–15 s; the last line re-means the first).
+   - **Plan the drama: at least 2 dramatic moments, and the hook is one of them.** The first 2–3 s must grab: open
+     cold on the most striking image (a flash-forward to the climax, an action already happening, a crash zoom
+     on the rule's key word) before the calm explanation. The climax and the ending are the usual other moments.
+     Mark each with `"drama": "impact|shock|reveal|loss|chase"` (or `{"kind": ..., "on": "<word>"}`) on its beat or
+     moment.
+   - **A dramatic moment is a set piece: spend the effort there.** Give it its own staging, not a camera trick on
+     a calm shot:
+     - **Choreography:** who does what on which word (`moments` + `on`, action anims, `pos`/`to` movement, an `interaction`).
+     - **The background reacts:** a crowd, the lingering cast and pets are in the scene and do something.
+     - **The place answers:** `breakOn` set pieces, weather, `fx`, props in play.
+     - **Its own set:** if the moment deserves one, build it (lights, debris, water, height).
+
+     The card scores each moment's staging (`staging N`) and warns when one is thin (under 4 for impact, shock
+     or chase; under 2 for a quiet loss or reveal).
    - Floating number tags are **off** unless the world rule is literally a visible number/word over heads:
      then set `"show_tags": true` and use `tag`/`tagTo`. Don't invent numbers for other premises.
    - Use 8+ of the 13 craft devices (rule hook, "You see,", specific comic proofs, "here's the weird
@@ -206,6 +220,7 @@ beat or moment turns inference off.
 | fights | `interaction` types `grab strike kick dodge roll_under misdirect sidestep charge standoff` — choreographed in profile with exact distances, one-shot anims (`stance strike duck lunge` + `roll kick hit fall`), knockback, impact burst/shake/foley on the hit. `"on": "<word>"` = when it starts, `"hit": "<word>"` = the impact word (e.g. `{"type": "charge", "a": "kai", "b": "boss", "on": "Three", "hit": "Crack!"}`); `misdirect` takes `"c"` (the ally who takes the blow). A held prop on the victim of a `charge` shatters. Inferred from "grabbed my arm", "rolled under", "hit his friend instead", "stepped left", "kicked", "punched". Give every fight beat its own interaction (one per moment) — a fight is a sequence of moves, not two people standing |
 | acting | actors look at whoever speaks / their partner automatically; `lookAt: "id"` to force it; `faceTo: "id"` turns the whole body (attack/defence anims with a `lookAt` turn automatically, the one attacked turns back to the attacker, walkers face where they go, an explicit `rotY` wins); someone in the previous shot of the same set stays as background instead of vanishing (`"linger": false` to drop them); held weapons (sword spear hammer bow shield lantern) use a Roblox tool-hold pose; `exprTimeline: [{"t": 12.3, "e": "crying"}]`; anims `nod listen hug give receive high_five push whisper comfort`; held props `cup umbrella` |
 | `life` | background-people density 0..1 (default 1; lonely lines like "alone" drop it to 0) |
+| `drama` | a dramatic moment on a beat/moment: `"impact"` (white flash frame, hard shake, punch-in, speed lines, riser→boom, shockwave, crash-zoom entry), `"shock"` (crash zoom + dutch tilt + hit sting), `"reveal"` (slow push-in, dark vignette, riser + heartbeat), `"loss"` (slow push-in, colour drains, sad sting), `"chase"` (handheld shake, speed lines). All of them add cinematic letterbox bars. Dict form `{"kind": "impact", "on": "Crack!"}` times it to a word. The planner turns every moment into a set piece. Everyone else in the scene reacts in a ripple from the subject: people duck on an impact, turn and stare on a shock or reveal, and hang their heads on a loss; pets cower or bark. The subject's face turns on the beat. The place answers with debris, dust and a shockwave on an impact, a burst on a shock, light rays on a reveal, cold light on a loss and a dust trail on a chase. The camera makes a moving take (`orbit` / `push`), and an impact plays in slow motion when a cut follows. It also guarantees **>= 2 per short with one in the first 5 s**: it adds the strongest lines of the script (impact words, losses, reveals; climax and ending preferred, >= 8 s apart, max 4) and crash-zooms the hook if nothing else qualifies. QA checks the count and that each one is staged richly; the thumbnail prefers these moments |
 | `moments` | `on` may be a phrase (`"Their leader"`) to pick the right occurrence; `[{"on": "Mrs.", "env": "...", "actors": [...], "cameras": [...], "fx": [...]}]` — a new shot set starting at that word |
 | `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`, `splash` (big water impact + floating debris; dict form with `"at"`); dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
 | `ui` | `{"type":"badge","text":"NIGHT 1"}`, `{"type":"bubble","actor":"mia","text":"Never.","on":"Never,"}`, `{"type":"phone","mode":"incoming\|ignored\|sms","name":"Leo","text":"…"}` (`on` = trigger word) |

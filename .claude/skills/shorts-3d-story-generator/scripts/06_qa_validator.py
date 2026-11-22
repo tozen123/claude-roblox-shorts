@@ -232,6 +232,23 @@ class QA:
         same = [shots[i]["id"] for i in range(1, len(shots)) if shots[i]["camera"]["preset"] == shots[i - 1]["camera"]["preset"]
                 and shots[i]["env"] == shots[i - 1]["env"] and not subj_far(shots[i], shots[i - 1])]
         self.check(g, "consecutive shots change camera preset", not same, "all distinct" if not same else f"repeats at {same[:6]}", "0 repeats")
+        drama = [(s["drama"]["kind"], s["drama"]["at"]) for s in shots if s.get("drama")]
+        in_hook = any(t_ < 5.0 for _, t_ in drama)
+        self.check(g, "dramatic moments (>= 2, one in the hook)", len(drama) >= 2 and in_hook,
+                   ", ".join(f"{k}@{t_:.1f}s" for k, t_ in drama) or "none", ">= 2 incl. one < 5 s")
+        # a dramatic moment is a set piece: count what is HAPPENING in it (actions / movement / reactions,
+        # effects, props in play, set pieces breaking)
+        calm = {"idle", "talk", "listen", "nod", "sit", "sad", "wave", "cheer", "laugh", "point"}
+        thin = []
+        for s in shots:
+            if not s.get("drama"):
+                continue
+            n = sum(1 for a in s["actors"] if a.get("animTimeline") or a.get("exprTimeline") or a.get("path") or a.get("to") or a.get("anim") not in calm)
+            n += min(4, len(s["fx"])) + len(s.get("props", [])) + (1 if s["camera"].get("move") in ("orbit", "push") else 0)
+            n += sum(1 for e in (self.sb.get("sets", {}).get(s["env"]) or {}).get("elements", []) if e.get("breakAt") and s["start"] - 1 <= e["breakAt"] <= s["end"])
+            if n < (3 if s["drama"]["kind"] in ("loss", "reveal") else 4):  # quiet moments may be sparser, never static
+                thin.append(f"{s['id']}({n})")
+        self.check(g, "dramatic moments are staged richly (>= 4 things happening; 3 for a loss / reveal)", not thin, "all rich" if not thin else ", ".join(thin[:6]), ">= 4 each")
         # continuity: an actor who already arrived must not enter again in the next moment of the same set
         replays = []
         for i in range(1, len(shots)):

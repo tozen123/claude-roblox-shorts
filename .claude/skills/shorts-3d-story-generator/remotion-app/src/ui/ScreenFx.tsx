@@ -43,7 +43,7 @@ export const shakeAt = (cues: Cue[], shot: Shot, t: number): {dx: number; dy: nu
 	return {dx, dy, fovMul: 1 - pulse};
 };
 
-const SpeedLines: React.FC<{t: number; width: number; height: number; strength: number}> = ({t, width, height, strength}) => {
+export const SpeedLines: React.FC<{t: number; width: number; height: number; strength: number}> = ({t, width, height, strength}) => {
 	const fr = Math.floor(t * 30);
 	const lines = useMemo(() => {
 		const r = seeded(fr + 4000);

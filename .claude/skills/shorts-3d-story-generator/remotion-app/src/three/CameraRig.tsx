@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type {CameraSpec, Vec3} from '../types/storyboard';
 import {easeInOut, easeOut, lerp} from './common';
 
-export type CameraState = {pos: Vec3; look: Vec3; fov: number};
+export type CameraState = {pos: Vec3; look: Vec3; fov: number; roll?: number};
 
 type Preset = {
 	from: Vec3;
@@ -69,7 +69,14 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 			lerp(pr.from[1], pr.to[1], p) * (cam.preset === 'vertigo_top_down' ? z : 1) * sz,
 			lerp(pr.from[2], pr.to[2], p) * z * sz,
 		];
-		const o = rotY(off, cam.yaw);
+		// moving take on a dramatic shot: orbit around the subject, or dolly in
+		const mv = cam.move ?? 'none';
+		if (mv === 'push') {
+			const k = 1 - 0.2 * easeInOut(p);
+			off[0] *= k;
+			off[2] *= k;
+		}
+		const o = rotY(off, cam.yaw + (mv === 'orbit' ? (easeInOut(p) - 0.5) * 0.55 : 0));
 		pos = [f[0] + o[0], f[1] + o[1], f[2] + o[2]];
 		look = [f[0], f[1] + pr.lookY * sz, f[2]];
 		fov = pr.fov;
@@ -90,6 +97,7 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 export const CameraRig: React.FC<{state: CameraState}> = ({state}) => {
 	const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
 	const {pos, look, fov} = state;
+	const roll = state.roll ?? 0;
 	useLayoutEffect(() => {
 		camera.position.set(pos[0], pos[1], pos[2]);
 		camera.up.set(0, 1, 0);
@@ -97,9 +105,10 @@ export const CameraRig: React.FC<{state: CameraState}> = ({state}) => {
 		camera.near = 0.1;
 		camera.far = 500;
 		camera.lookAt(look[0], look[1], look[2]);
+		if (roll) camera.rotateZ(roll); // dutch tilt on a dramatic beat
 		camera.updateProjectionMatrix();
 		camera.updateMatrixWorld();
-	}, [camera, pos[0], pos[1], pos[2], look[0], look[1], look[2], fov]);
+	}, [camera, pos[0], pos[1], pos[2], look[0], look[1], look[2], fov, roll]);
 	return null;
 };
 

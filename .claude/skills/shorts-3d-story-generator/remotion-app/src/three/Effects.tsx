@@ -8,6 +8,72 @@ import {clamp01, easeInOut, easeOut} from './common';
 import {glowTexture, heartTexture, puffTexture, ringTexture, starTexture} from './textures';
 
 /** Deterministic lightning envelope 0..1 at global time t (strikes every ~2.6s, double flicker). */
+/** debris: an impact throws chunks and splinters outward (they arc, tumble and settle) and a dust cloud rolls out. */
+const Debris: React.FC<P> = ({fx, t, shotStart, floorY}) => {
+	const c = fx.from ?? [0, 0.2, 0];
+	const age = t - (fx.start ?? shotStart);
+	const col = fx.color ?? '#7A5A3C';
+	const chunks = useMemo(() => {
+		const r = seeded(Math.round(c[0] * 13 + c[2] * 7) + 31);
+		return Array.from({length: 18}, () => ({a: r() * Math.PI * 2, sp: 1.6 + r() * 3.2, up: 2.2 + r() * 3.4, s: 0.06 + r() * 0.16, spin: (r() - 0.5) * 14, k: r()}));
+	}, [c[0], c[2]]);
+	if (age < 0 || age > 2.4) return null;
+	const fade = Math.min(1, (2.4 - age) / 0.6);
+	return (
+		<group position={[c[0], c[1] + floorY, c[2]]}>
+			{chunks.map((q, i) => {
+				const ta = Math.min(age, 1.4);
+				const y = Math.max(-c[1] + q.s, q.up * ta - 4.9 * ta * ta);
+				return (
+					<mesh key={i} position={[Math.cos(q.a) * q.sp * ta, y, Math.sin(q.a) * q.sp * ta]} rotation={[q.spin * ta, q.spin * 0.7 * ta, 0]} scale={[q.s * (q.k > 0.5 ? 2.4 : 1), q.s, q.s * 1.2]} castShadow>
+						<boxGeometry args={[1, 1, 1]} />
+						<meshStandardMaterial color={i % 3 ? col : '#5C4630'} roughness={0.9} transparent opacity={fade} />
+					</mesh>
+				);
+			})}
+			{Array.from({length: 9}, (_, i) => {
+				const a = (i / 9) * Math.PI * 2;
+				const k = easeOut(Math.min(1, age / 1.6));
+				const sz = (0.6 + k * 2.2) * (0.8 + (i % 3) * 0.2);
+				return (
+					<sprite key={`d${i}`} position={[Math.cos(a) * k * 2.4, 0.3 + k * 0.5, Math.sin(a) * k * 2.4]} scale={[sz, sz, 1]}>
+						<spriteMaterial map={puffTexture()} color="#B9A890" transparent opacity={0.55 * (1 - k) * fade} depthWrite={false} />
+					</sprite>
+				);
+			})}
+		</group>
+	);
+};
+
+/** rays: shafts of light fall on a point and swell (a reveal, the truth, a hero moment); motes drift in them. */
+const Rays: React.FC<P> = ({fx, t, shotStart, shotEnd, floorY}) => {
+	const c = fx.from ?? [0, 0, 0];
+	const s0 = fx.start ?? shotStart;
+	const e0 = fx.end ?? shotEnd;
+	const age = t - s0;
+	if (age < 0 || t > e0) return null;
+	const k = easeInOut(Math.min(1, age / 0.8)) * Math.min(1, (e0 - t) / 0.4);
+	const col = fx.color ?? '#FFE9B0';
+	return (
+		<group position={[c[0], floorY, c[2]]}>
+			{[-0.9, -0.3, 0.35, 0.95].map((x, i) => (
+				<mesh key={i} position={[x * 1.1, 5.5, -0.6 + i * 0.2]} rotation={[0, 0, x * 0.18]}>
+					<cylinderGeometry args={[0.18 + i * 0.05, 0.9 + i * 0.15, 11, 16, 1, true]} />
+					<meshBasicMaterial color={col} transparent opacity={(0.1 + 0.04 * Math.sin(t * 2 + i)) * k} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+				</mesh>
+			))}
+			{Array.from({length: 14}, (_, i) => {
+				const ph = (t * 0.25 + i / 14) % 1;
+				return (
+					<sprite key={i} position={[Math.sin(i * 2.3) * 1.4, 0.4 + ph * 5, Math.cos(i * 1.7) * 0.8]} scale={[0.12, 0.12, 1]}>
+						<spriteMaterial map={glowTexture()} color={col} transparent opacity={0.7 * k * Math.sin(ph * Math.PI)} depthWrite={false} toneMapped={false} />
+					</sprite>
+				);
+			})}
+		</group>
+	);
+};
+
 export const lightningFlash = (t: number, start = 0): number => {
 	const period = 2.6;
 	const k = t - start - 0.35;
@@ -456,6 +522,10 @@ export const Effects: React.FC<{
 					return <Bubbles key={i} {...p} />;
 				case 'splash':
 					return <SplashFx key={i} {...p} />;
+				case 'debris':
+					return <Debris key={i} {...p} />;
+				case 'rays':
+					return <Rays key={i} {...p} />;
 			}
 			return null;
 		})}

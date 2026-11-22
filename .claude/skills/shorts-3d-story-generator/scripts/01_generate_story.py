@@ -286,11 +286,75 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     hook_words = len(C.words_of(beats[0]["text"]))
     if hook_words > 20:
         warns.append(f"hook sentence is {hook_words} words; references land the rule in <= 3.5s (~12-16 words)")
+    # dramatic moments: at least 2, the hook one of them (authored "drama" or inferred from the lines)
+    plan = drama_plan(beats, story.get("sets") or {})
+    authored = [d for d in plan if d["how"] == "authored"]
+    bad = [d for d in authored if d["kind"] not in C.DRAMA_KINDS]
+    if bad:
+        errors.append(f"drama kind must be one of {C.DRAMA_KINDS} (beats {[d['beat'] for d in bad]})")
+    if not any(d["beat"] <= 2 for d in plan if d["how"] != "fallback"):
+        warns.append("no dramatic moment in the hook (beats 1-2): open on something that grabs — a cold open on the climax, "
+                     "an action mid-swing, a crash/flash on the rule's key word — and mark it \"drama\": \"impact|shock|reveal\"")
+    thin = [d for d in plan if d["how"] != "fallback" and d.get("rich", 0) < (2 if d["kind"] in ("loss", "reveal") else 4)]
+    if thin:
+        warns.append("dramatic moments staged thin (a set piece needs >= 4: actions/movement, fx, props in play, an interaction, "
+                     "per-sentence moments, a breaking set piece): " + "; ".join(f"beat {d['beat']} {d['kind']} ({d.get('rich', 0)})" for d in thin[:5])
+                     + " — give each its own choreography: who does what on which word, how the background and the place react")
+    if len([d for d in plan if d["how"] != "fallback"]) < 2:
+        warns.append("fewer than 2 dramatic moments: give the climax and/or the ending a line that lands hard "
+                     "(an impact word, a loss, a reveal) and mark it \"drama\"")
     if story.get("draft_quality") == "template":
         warns.append("this is the unedited TEMPLATE scaffold — rewrite the beats so the rule's own mechanics drive every act")
-    stats = {"archetype": arch, "devices": found, "words": total, "est_seconds": round(est, 1), "pace_wpm": round(wpm), "pace_runs": n_runs, "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
+    stats = {"drama": plan, "archetype": arch, "devices": found, "words": total, "est_seconds": round(est, 1), "pace_wpm": round(wpm), "pace_runs": n_runs, "act_words": counts, "act_share": {k: round(v, 3) for k, v in shares.items()},
              "beats": len(beats)}
     return errors, warns, stats
+
+
+CALM_ANIMS = {"idle", "talk", "listen", "nod", "sit", "sad", "wave", "cheer", "laugh", "point"}
+
+
+def richness(v: dict, sets: dict) -> tuple[int, list[str]]:
+    """How much is HAPPENING in a beat's staging: actions and movement, effects, props in play, an
+    interaction, per-sentence moments (choreography), a breaking set piece. A dramatic moment needs >= 4."""
+    got, notes = 0, []
+    for src in [v] + list(v.get("moments") or []):
+        for a in src.get("actors", []):
+            if a.get("anim", "idle") not in CALM_ANIMS or a.get("to") or a.get("move") or a.get("animTimeline"):
+                got += 1
+                notes.append(f"{a.get('id')} {a.get('anim')}")
+        nfx = len(src.get("fx", []))
+        got += min(3, nfx)
+        got += len(src.get("props", []))
+        if src.get("interaction"):
+            got += 2
+            notes.append("interaction")
+    got += min(2, len(v.get("moments") or []))
+    env = v.get("env")
+    if env and any(e.get("breakOn") for e in (sets.get(env) or {}).get("elements", [])):
+        got += 2
+        notes.append("breaking set piece")
+    return got, notes
+
+
+def drama_plan(beats: list[dict], sets: dict | None = None) -> list[dict]:
+    """The dramatic moments the planner will stage: authored ("drama" on a beat or moment) + the lines the
+    script itself makes dramatic (impact words, losses, reveals, shocks). Beat numbers are 1-based."""
+    out = []
+    for i, b in enumerate(beats, 1):
+        v = b.get("visual") or {}
+        for src in [v] + list(v.get("moments") or []):
+            d = src.get("drama")
+            if d:
+                out.append({"beat": i, "kind": d if isinstance(d, str) else d.get("kind", "impact"), "how": "authored", "text": b["text"][:60]})
+        kind, score, trig = C.drama_infer(b["text"])
+        if kind and score >= 3 and not any(o["beat"] == i for o in out):
+            out.append({"beat": i, "kind": kind, "how": f"inferred ({trig})", "text": b["text"][:60]})
+        for o in out:
+            if o["beat"] == i and "rich" not in o:
+                o["rich"] = richness(v, sets or {})[0]
+    if not any(o["beat"] <= 2 for o in out) and beats:
+        out.insert(0, {"beat": 1, "kind": "shock", "how": "fallback", "text": "(the planner crash-zooms the hook's 2nd shot)"})
+    return out
 
 
 def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str]) -> str:
@@ -307,6 +371,9 @@ def approval_card(story: dict, stats: dict, errors: list[str], warns: list[str])
         L.append(f"Story shape   : {arch} — {A['title']} (like: {', '.join(A['refs'])})")
         L.append(f"Craft devices : {len(stats.get('devices', []))}/{len(SA.DEVICES)} — {', '.join(stats.get('devices', []))}")
         L.append(f"Number tags   : {'ON (world rule is a visible number)' if story.get('show_tags') else 'off'}")
+        dp = stats.get("drama") or []
+        L.append(f"Drama moments : {len([d for d in dp if d['how'] != 'fallback'])} — " + "; ".join(
+            f"beat {d['beat']} {d['kind']} ({d['how']}, staging {d.get('rich', '-')})" for d in dp[:6]))
         ch = story.get("shape_choice") or {}
         if ch.get("considered"):
             L.append(f"Why this shape: {ch.get('why', '')}")

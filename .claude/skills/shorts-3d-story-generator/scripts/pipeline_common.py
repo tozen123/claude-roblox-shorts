@@ -218,7 +218,7 @@ ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", 
          "wag", "bark", "cower", "scratch", "guard", "sleep", "jump", "ride"]
 PET_ANIMS = ["wag", "bark", "cower", "scratch", "guard", "sleep", "jump"]  # pets (Pet.tsx); people ride bikes
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
-      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles", "splash"]
+      "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles", "splash", "debris", "rays"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
 HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
@@ -301,3 +301,34 @@ def utf8_stdout() -> None:
             s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001
             pass
+
+
+# ---------------------------------------------------------------- dramatic moments
+DRAMA_KINDS = ["impact", "shock", "reveal", "loss", "chase"]
+DRAMA_CUES = [  # (kind, weight, pattern) — what in a line makes it a moment worth a dramatic treatment
+    ("impact", 3, r"\b(crack|boom|bang|crash(?:ed)?|slam(?:med)?|smash(?:ed)?|explod\w*|shatter\w*|collaps\w*|struck|punch(?:ed)?|hit|broke|roar(?:ed)?|landed|thunder (?:cracked|struck|boomed|hit|exploded)|exploded|burst)\b"),
+    ("loss", 3, r"\b(gone|never came|never came back|died|dead|lost (?:him|her|it)|goodbye|nobody brings|last time|never saw)\b"),
+    ("reveal", 2, r"\b(knew|turns? out|all along|the whole time|truth|secret|finally|clicked|it was (?:him|her|me|never)|wasn't attacking)\b"),
+    ("shock", 2, r"\b(suddenly|except|until|realized|remembered|screamed|froze|stopped|nobody|no one|wasn't|couldn't|never|out walked|then came)\b"),
+    ("chase", 2, r"\b(ran|run|running|chas\w*|rac(?:ed|ing)|fled|sprint\w*)\b"),
+]
+
+
+def drama_infer(text: str) -> tuple[str | None, int, str | None]:
+    """(kind, score, trigger word) for one line of narration. Short punchy lines, '!' and ALL-CAPS score higher."""
+    best, trig, score_by = None, None, {}
+    low = text.lower()
+    for kind, w, pat in DRAMA_CUES:
+        m = re.search(pat, low)
+        if m:
+            score_by[kind] = score_by.get(kind, 0) + w
+            if best is None or score_by[kind] > score_by[best]:
+                best, trig = kind, text[m.start():m.end()]
+    if not best:
+        return None, 0, None
+    sc = score_by[best]
+    if "!" in text:
+        sc += 1
+    if len(text.split()) <= 4:
+        sc += 1
+    return best, sc, trig

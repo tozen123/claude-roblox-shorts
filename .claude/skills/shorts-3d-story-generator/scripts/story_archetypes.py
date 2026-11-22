@@ -352,6 +352,7 @@ DEVICES = [
 
 RETENTION = [
     "0-2 s: the rule in one sentence that creates a question (who breaks it? what's the catch?).",
+    "DRAMA: plan >= 2 dramatic moments (impact, shock, reveal, loss, chase) and make the HOOK one of them: open on an image that grabs in the first 2 s (a cold open on the climax, an action mid-swing, a crash on the rule's key word); the climax and the last line are the usual others. Mark them \"drama\" on the beat/moment.",
     "By 8 s: the hero's problem with the rule ('Except me.' / 'Mine is different.').",
     "Every 10-15 s: a new reveal, reversal or escalation; never two calm beats in a row.",
     "Open a loop before closing one ('But here's the weird part...').",

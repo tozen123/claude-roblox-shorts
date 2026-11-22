@@ -23,7 +23,8 @@ import {ROBLOX_LIGHT, SkyEnvironment} from './three/RobloxLighting';
 import type {EnvName, Shot, Storyboard, Vec3} from './types/storyboard';
 import {PhoneOverlay} from './ui/PhoneOverlay';
 import {PopCaptions} from './ui/PopCaptions';
-import {ScreenFx, shakeAt, useCues} from './ui/ScreenFx';
+import {ScreenFx, SpeedLines, shakeAt, useCues} from './ui/ScreenFx';
+import {dramaAt, dramaShake, slowTime} from './three/drama';
 import {SpeechBubble} from './ui/SpeechBubble';
 import {StatusBadge} from './ui/StatusBadge';
 
@@ -91,6 +92,9 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const localT = Math.max(0, t - shot.start);
 	const dur = Math.max(0.001, shot.end - shot.start);
 	const p = Math.min(1, localT / dur);
+	// dramatic slow motion: the world runs slower through the hit; camera, sky, sound and captions keep real time
+	const tw = slowTime(shot, t);
+	const pw = Math.min(1, Math.max(0, tw - shot.start) / dur);
 	const floorY = floorOf(shot);
 	const custom = (sb.sets ?? {})[shot.env] as SetSpec | undefined;
 	const cues = useCues(sb);
@@ -104,14 +108,20 @@ export const Short: React.FC<Storyboard> = (sb) => {
 		pos: [baseCam.pos[0] + sh.dx, baseCam.pos[1] + sh.dy, baseCam.pos[2]] as Vec3,
 		look: [baseCam.look[0] + sh.dx * 0.6, baseCam.look[1] + sh.dy * 0.6, baseCam.look[2]] as Vec3,
 		fov: (baseCam.fov * sh.fovMul) / (thumb ? thumb.punch : 1),
-	};
+	} as {pos: Vec3; look: Vec3; fov: number; roll?: number};
+	// dramatic moment: punch / crash zoom / push-in, shake, dutch tilt (the thumbnail keeps a clean frame)
+	const dr = dramaAt(shot, t);
+	if (!thumb) {
+		const [ddx, ddy] = dramaShake(dr.shake, t);
+		cam = {pos: [cam.pos[0] + ddx, cam.pos[1] + ddy, cam.pos[2]] as Vec3, look: [cam.look[0] + ddx * 0.6, cam.look[1] + ddy * 0.6, cam.look[2]] as Vec3, fov: cam.fov * dr.fov, roll: dr.roll};
+	}
 	// thumbnail: re-aim on the chosen subject's face and dolly in so it reads at phone size
 	// aim = one id, or "a+b" to frame a pair (their midpoint)
 	const aimIds = thumb?.aim ? thumb.aim.split('+') : [];
 	const aimedAll = aimIds.map((id) => shot.actors.find((x) => x.id === id)).filter(Boolean) as typeof shot.actors;
 	const aimed = aimedAll[0];
 	if (thumb && aimed) {
-		const pts = aimedAll.map((x) => actorPos(x, t, p));
+		const pts = aimedAll.map((x) => actorPos(x, tw, pw));
 		const ap: Vec3 = [pts.reduce((s0, q) => s0 + q[0], 0) / pts.length, pts.reduce((s0, q) => s0 + q[1], 0) / pts.length, pts.reduce((s0, q) => s0 + q[2], 0) / pts.length];
 		// action poses lean / lunge forward: aim a little ahead along the facing direction
 		const lead = aimedAll.length > 1 ? 0 : 0.55 * (aimed.scale ?? 1);
@@ -143,7 +153,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 		if (!id) return undefined;
 		const b = shot.actors.find((x) => x.id === id);
 		if (!b) return undefined;
-		return actorPos(b, t, p);
+		return actorPos(b, tw, pw);
 	};
 
 	/** World contact points for an actor's hands (reach), so hands meet instead of passing through bodies. */
@@ -152,8 +162,8 @@ export const Short: React.FC<Storyboard> = (sb) => {
 		if (!r) return undefined;
 		const b = shot.actors.find((x) => x.id === r.to);
 		if (!b) return undefined;
-		const pa = actorPos(a, t, p);
-		const pb = actorPos(b, t, p);
+		const pa = actorPos(a, tw, pw);
+		const pb = actorPos(b, tw, pw);
 		const dx = pb[0] - pa[0];
 		const dz = pb[2] - pa[2];
 		const d = Math.hypot(dx, dz) || 1;
@@ -201,7 +211,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const bubbleAnchor = (actorId: string): Vec3 | null => {
 		const a = shot.actors.find((x) => x.id === actorId);
 		if (!a) return null;
-		const pos = actorPos(a, t, p);
+		const pos = actorPos(a, tw, pw);
 		const sc = (a.scale ?? 1) * (charMap.get(a.id)?.scale ?? 1);
 		const lift = a.anim === 'sit' ? -0.75 : a.anim === 'float' ? 0.9 : 0;
 		const top = (a.extra ? showExtraTags : showTags) && a.tag ? TAG_Y + (TAG_H * (a.tag.size ?? 1)) / 2 + 0.12 : 2.95;
@@ -213,7 +223,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 			<AbsoluteFill
 				style={{
 					filter:
-						[trs.blur > 0.02 ? `blur(${(trs.blur * 10).toFixed(2)}px)` : '', thumb ? `saturate(${1 + 0.32 * thumb.grade}) contrast(${1 + 0.14 * thumb.grade}) brightness(${1 + 0.05 * thumb.grade})` : '']
+						[trs.blur > 0.02 ? `blur(${(trs.blur * 10).toFixed(2)}px)` : '', !thumb && dr.sat < 0.99 ? `saturate(${dr.sat.toFixed(3)})` : '', thumb ? `saturate(${1 + 0.32 * thumb.grade}) contrast(${1 + 0.14 * thumb.grade}) brightness(${1 + 0.05 * thumb.grade})` : '']
 							.filter(Boolean)
 							.join(' ') || undefined,
 				}}
@@ -241,24 +251,24 @@ export const Short: React.FC<Storyboard> = (sb) => {
 					camDir={camDir}
 					flash={flash}
 				/>}
-				{custom ? <CustomSet spec={custom} t={t} lighting={shot.lighting} /> : <Environment env={shot.env as EnvName} lighting={shot.lighting} t={t} />}
+				{custom ? <CustomSet spec={custom} t={tw} lighting={shot.lighting} /> : <Environment env={shot.env as EnvName} lighting={shot.lighting} t={tw} />}
 				{shot.decor && shot.decor !== 'none' ? (
 					<group position={[0, floorY, 0]}>
-						<Decor decor={shot.decor} t={t} lighting={shot.lighting} />
+						<Decor decor={shot.decor} t={tw} lighting={shot.lighting} />
 					</group>
 				) : null}
 				<group position={[0, floorY, 0]}>
 					{shot.actors.map((a, i) => {
 						const c = charMap.get(a.id);
 						if (c && c.species)
-							return <Pet key={`${a.id}-${i}`} character={c} actor={a} t={t} p={p} index={i} shotStart={shot.start} lookTarget={lookTargetFor(a)} talking={speaker?.actor === a.id} />;
+							return <Pet key={`${a.id}-${i}`} character={c} actor={a} t={tw} p={pw} index={i} shotStart={shot.start} lookTarget={lookTargetFor(a)} talking={speaker?.actor === a.id} />;
 						return c ? (
 							<BlockyCharacter
 								key={`${a.id}-${i}`}
 								character={c}
 								actor={a}
-								t={t}
-								p={p}
+								t={tw}
+								p={pw}
 								index={i}
 								showTag={a.extra ? showExtraTags : showTags}
 								lookTarget={lookTargetFor(a)}
@@ -270,11 +280,11 @@ export const Short: React.FC<Storyboard> = (sb) => {
 					})}
 				</group>
 				<group position={[0, floorY, 0]}>
-					<SceneProps props={shot.props} t={t} />
-					{shot.life > 0.01 ? <Life env={(custom?.base ?? (custom as {life?: string} | undefined)?.life ?? shot.env) as EnvName} lighting={shot.lighting} t={t} busy={shot.life} /> : null}
+					<SceneProps props={shot.props} t={tw} />
+					{shot.life > 0.01 ? <Life env={(custom?.base ?? (custom as {life?: string} | undefined)?.life ?? shot.env) as EnvName} lighting={shot.lighting} t={tw} busy={shot.life} /> : null}
 				</group>
-				<Ambience decor={shot.decor} env={(custom?.base ?? shot.env) as EnvName} lighting={shot.lighting} t={t} focus={shot.camera.focus} floorY={floorY} />
-					<Effects fx={shot.fx} t={t} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} actors={shot.actors} p={p} />
+				<Ambience decor={shot.decor} env={(custom?.base ?? shot.env) as EnvName} lighting={shot.lighting} t={tw} focus={shot.camera.focus} floorY={floorY} />
+					<Effects fx={shot.fx} t={tw} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} actors={shot.actors} p={pw} />
 				<SceneWipe occ={trs.occluder} cam={cam} aspect={width / height} />
 			</ThreeCanvas>
 			</AbsoluteFill>
@@ -287,6 +297,15 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				}}
 			/>
 			{flash > 0.02 ? <AbsoluteFill style={{backgroundColor: '#EAF2FF', opacity: flash * 0.55}} /> : null}
+			{!thumb && dr.vignette > 0 ? <AbsoluteFill style={{background: `radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 40%, rgba(0,0,0,${dr.vignette}) 100%)`, pointerEvents: 'none'}} /> : null}
+			{!thumb && dr.speed > 0.02 ? <SpeedLines t={t} width={width} height={height} strength={dr.speed} /> : null}
+			{!thumb && dr.flash > 0.02 ? <AbsoluteFill style={{backgroundColor: '#FFFFFF', opacity: dr.flash}} /> : null}
+			{!thumb && dr.bars > 0.01 ? (
+				<>
+					<div style={{position: 'absolute', left: 0, right: 0, top: 0, height: `${(6.5 * dr.bars).toFixed(2)}%`, background: '#000'}} />
+					<div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: `${(6.5 * dr.bars).toFixed(2)}%`, background: '#000'}} />
+				</>
+			) : null}
 			<ScreenFx shot={shot} t={t} cues={cues} width={width} height={height} flash={flash} isCut={trs.isCut} />
 			{trs.streak > 0.02 ? (
 				<AbsoluteFill style={{background: 'repeating-linear-gradient(0deg, rgba(255,255,255,0) 0px, rgba(255,255,255,0.10) 3px, rgba(255,255,255,0) 9px)', opacity: trs.streak}} />

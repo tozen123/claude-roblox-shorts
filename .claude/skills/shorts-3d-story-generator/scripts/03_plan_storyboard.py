@@ -631,6 +631,9 @@ class Planner:
         beats_t = self.ts["beats"]
         sbeats = self.story["beats"]
         self.stage_moves: list[str] = []
+        self.drama_cands: list[dict] = []
+        self.drama_req: list[dict] = []
+        self.drama_marks: list[dict] = []
         stage_shift, stage_future, stage_starts = self.stage_cast(sbeats)
         if len(beats_t) != len(sbeats):
             raise SystemExit("[storyboard] timestamps.json does not match story.json (re-run stage 3)")
@@ -944,6 +947,17 @@ class Planner:
                     **({"_stage_reset": True} if j == 0 and v.get("_stage_reset") else {}),
                     **({"_tr": v["transition"]} if j == 0 and v.get("transition") else {}),
                 })
+            # dramatic moments: what the script asks for ("drama" on a beat/moment) and what it suggests
+            kind_i, score_i, trig_i = C.drama_infer(sb["text"])
+            t_i = self.anchor(tb, trig_i, bs + 0.25) if trig_i else bs + 0.25
+            self.drama_cands.append({"t": round(t_i, 3), "kind": kind_i or "shock", "score": score_i, "act": act, "text": sb["text"],
+                                     "sky": v.get("sky")})
+            dv = v.get("drama")
+            if dv:
+                dk = dv if isinstance(dv, str) else dv.get("kind", kind_i or "impact")
+                don = None if isinstance(dv, str) else dv.get("on")
+                td = self.anchor(tb, don, bs + 0.25) if don else (t_i if kind_i == dk else bs + 0.25)
+                self.drama_req.append({"t": round(td, 3), "kind": dk, "score": 9, "act": act, "text": sb["text"], "authored": True})
             if last_beat:
                 self.shots[-1]["end"] = round(self.duration, 3)
 
@@ -961,7 +975,119 @@ class Planner:
             last["camera"] = {**last["camera"], "preset": "medium_two" if prev != "medium_two" else "low_angle_hero", "zoom": 1.0}
         self.auto_fx()
         self.assign_transitions()
+        self.ensure_drama()
         return self.assemble(act_start)
+
+    # ------------------------------------------------------------ dramatic moments
+    DRAMA_SFX = {"impact": [("riser", -1.0), ("boom", 0.0)], "shock": [("impact", 0.0)], "reveal": [("riser", -1.2), ("heartbeat", 0.0)],
+                 "loss": [("sad_sting", 0.0)], "chase": [("whoosh", 0.0)]}
+
+    # who reacts how when the moment lands: (person anim, expression, pet anim)
+    DRAMA_REACT = {"impact": ("duck", "shocked", "cower"), "shock": (None, "shocked", "bark"), "reveal": (None, "surprised", None),
+                   "loss": ("sad", "sad", "lie"), "chase": (None, "scared", "bark")}
+    CALM = ("idle", "talk", "listen", "nod", "sit", "sad", "cheer", "wave", "stance", "laugh", "point", "wag")
+
+    def stage_drama(self, sh: dict, m: dict) -> None:
+        """A dramatic moment is a set piece, not just a camera trick: everything in the scene reacts.
+          - the background (bystanders, crowds, lingering cast, pets) reacts in a ripple outward from the
+            subject — ducks / cowers on an impact, turns and stares on a shock or reveal, heads drop on a loss;
+          - secondary characters standing around react the same way (their faces change on the beat);
+          - the environment answers: debris + dust + shockwave on an impact, light rays on a reveal;
+          - the camera makes a moving take (orbit on impact / reveal, push on shock / loss);
+          - an impact plays the hit in slow motion when the next shot starts with a cut (time catches up unseen)."""
+        kind, t0 = m["kind"], float(m["t"])
+        i0 = self.shots.index(sh)
+        group = [sh] + [s for s in self.shots[i0 + 1:i0 + 4] if not s.get("text") and s["start"] - t0 < 3.0]
+        mains = [a for a in sh["actors"] if not a.get("extra")]
+        f = sh["camera"]["focus"]
+        act = [a for a in mains if a["anim"] in FACE_ANIMS or a["anim"] in ("run", "fall", "hit", "lunge", "jump", "throw", "lift")]
+        pool = act or mains or sh["actors"]
+        subj = min(pool, key=lambda a: math.hypot(a["pos"][0] - f[0], a["pos"][2] - f[2])) if pool else None
+        sp = (subj.get("to") or subj["pos"]) if subj else [f[0], 0, f[2]]
+        an, ex, pet_an = self.DRAMA_REACT.get(kind, (None, "shocked", None))
+        for s in group:
+            for a in s["actors"]:
+                if subj is not None and a["id"] == subj["id"]:
+                    continue
+                if not (a.get("extra") or a["anim"] in self.CALM):
+                    continue  # already acting in the moment: leave the choreography alone
+                pet = bool((self.chars.get(a["id"]) or {}).get("species"))
+                d = math.hypot(a["pos"][0] - sp[0], a["pos"][2] - sp[2])
+                tr = round(t0 + 0.05 + min(0.5, 0.07 * d), 3)  # the reaction ripples outward
+                anim = pet_an if pet else an
+                if anim and not a.get("animTimeline"):
+                    a["animTimeline"] = [{"t": tr, "anim": anim}]
+                if ex and not a.get("exprTimeline"):
+                    a["exprTimeline"] = [{"t": tr, "e": ex}]
+                if subj is not None and kind in ("impact", "shock", "reveal") and not a.get("lookAt"):
+                    a["lookAt"] = subj["id"]
+        if subj is not None and not subj.get("exprTimeline"):  # the subject's own face turns on the beat
+            fe = {"loss": "crying", "reveal": "surprised", "shock": "shocked"}.get(kind)
+            if fe and subj.get("expression") != fe:
+                subj["exprTimeline"] = [{"t": round(t0, 3), "e": fe}]
+        if kind == "impact":
+            sh["fx"].append({"type": "shockwave", "from": [sp[0], 0.12, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.9, 3)})
+            sh["fx"].append({"type": "debris", "from": [sp[0], 0.25, sp[2]], "start": round(t0, 3), "end": round(t0 + 2.4, 3)})
+        if kind == "reveal":
+            sh["fx"].append({"type": "rays", "from": [sp[0], 0.0, sp[2]], "start": round(max(sh["start"], t0 - 0.3), 3), "end": round(sh["end"], 3)})
+        if kind == "shock":  # the realisation hits: a burst on the subject and a ring through the scene
+            sh["fx"].append({"type": "burst", "from": [sp[0], 2.2, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.8, 3)})
+            sh["fx"].append({"type": "shockwave", "from": [sp[0], 0.12, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.9, 3)})
+        if kind == "loss":  # a cold shaft of light on the one left behind
+            sh["fx"].append({"type": "rays", "from": [sp[0], 0.0, sp[2]], "color": "#9FB6E0", "start": round(max(sh["start"], t0 - 0.2), 3), "end": round(sh["end"], 3)})
+        if kind == "chase":  # dust kicked up behind the runner
+            sh["fx"].append({"type": "debris", "from": [sp[0], 0.1, sp[2]], "color": "#A08A6A", "start": round(t0, 3), "end": round(t0 + 2.4, 3)})
+        if sh["camera"].get("move") in (None, "none") and sh["camera"]["preset"] not in ("side_tracking", "vertigo_top_down"):
+            sh["camera"]["move"] = "orbit" if kind in ("impact", "reveal") else "push" if kind in ("shock", "loss") else "none"
+        nxt = self.shots[i0 + 1] if i0 + 1 < len(self.shots) else None
+        if kind == "impact" and nxt is not None and nxt.get("transition") != "pan" and sh["end"] - t0 > 0.4:
+            sh["drama"]["slowmo"] = 0.4
+
+    def ensure_drama(self) -> None:
+        """Every short gets at least two dramatic moments, and the hook (first 5 s) is one of them:
+        authored ones ("drama" on a beat/moment) first, then the strongest lines of the script (impact words,
+        losses, reveals; climax and ending preferred), spread >= 8 s apart, at most 4 automatic ones in total.
+        Each becomes shot["drama"] (the renderer's flash / punch / crash zoom / push-in / letterbox) plus its
+        sound (riser -> boom, sting, heartbeat), an impact shockwave and a crash-zoom entry when it starts a shot."""
+        marks = list(self.drama_req)
+        far = lambda c: all(abs(c["t"] - m["t"]) >= 8.0 for m in marks)  # noqa: E731
+        if not any(m["t"] < HOOK_WINDOW for m in marks):
+            hook = [c for c in self.drama_cands if c["t"] < HOOK_WINDOW and c["score"] >= 2]
+            if hook:
+                marks.append(dict(max(hook, key=lambda c: c["score"]), hook=True))
+            else:  # the rule line itself: crash in on the second hook shot (the question the viewer must answer)
+                second = next((s for s in self.shots if 0.8 < s["start"] < HOOK_WINDOW - 0.5), None)
+                t0 = round((second["start"] + 0.12) if second else 1.0, 3)
+                marks.append({"t": t0, "kind": "shock", "score": 1, "act": 1, "text": "(hook)", "hook": True})
+        pool = sorted((c for c in self.drama_cands if c["score"] >= 2 and c["t"] >= HOOK_WINDOW),
+                      key=lambda c: (-(c["score"] + (1 if c["act"] >= 3 else 0) + (1 if c["act"] == 5 else 0)), c["t"]))
+        for c in pool:  # strong moments (score >= 3) up to 4 in total; then make sure there are at least 2
+            if len(marks) >= 4:
+                break
+            if c["score"] >= 3 and far(c):
+                marks.append(c)
+        for c in pool:
+            if len(marks) >= 2:
+                break
+            if far(c):
+                marks.append(c)
+        if len(marks) < 2 and self.drama_cands:  # a script with no cues: the ending's emotional turn
+            end = self.drama_cands[-1]
+            sad = end.get("sky") in ("crying", "worried")
+            marks.append({**end, "kind": "loss" if sad else "reveal", "t": end["t"]})
+        for m in sorted(marks, key=lambda m: m["t"]):
+            sh = next((s for s in self.shots if s["start"] <= m["t"] < s["end"]), None)
+            if sh is None or sh.get("drama"):
+                continue
+            sh["drama"] = {"kind": m["kind"], "at": round(m["t"], 3), "level": 1}
+            for name, dt in self.DRAMA_SFX.get(m["kind"], []):
+                tt = max(0.0, m["t"] + dt)
+                if not any(x["file"] == f"{name}.wav" and abs(x["t"] - tt) < 0.3 for x in self.sfx):
+                    self.sfx.append({"file": f"{name}.wav", "t": round(tt, 3), "volume": SFX_VOL.get(name, 0.4)})
+            self.stage_drama(sh, m)
+            if m["kind"] in ("impact", "shock") and sh["start"] >= HOOK_WINDOW and m["t"] - sh["start"] < 0.6 and sh.get("transition") in ("cut", "pan"):
+                sh["transition"] = "zoom"  # crash in on the moment
+            self.drama_marks.append({"t": round(m["t"], 2), "kind": m["kind"], "text": m.get("text", "")[:48], "how": "authored" if m.get("authored") else ("hook" if m.get("hook") else "auto")})
 
     # type: (distance, rotY a, rotY b, anim a, anim b, flip b)
     # type: (distance, rotY a, rotY b, anim a, anim b, flip b, reach a, reach b)
@@ -1646,6 +1772,9 @@ def main() -> int:
     if planner.replays_dropped:
         print(f"[storyboard] continuity: kept {len(planner.replays_dropped)} repeated entrance(s) from replaying: "
               + "; ".join(planner.replays_dropped[:4]))
+    if planner.drama_marks:
+        print(f"[storyboard] drama: {len(planner.drama_marks)} dramatic moment(s): "
+              + "; ".join(f"{m['kind']} @{m['t']}s ({m['how']}: {m['text']})" for m in planner.drama_marks))
     if planner.stage_moves:
         print(f"[storyboard] shared stage: {len(planner.stage_moves)} newcomer group(s) given their own mark: "
               + "; ".join(planner.stage_moves[:4]))

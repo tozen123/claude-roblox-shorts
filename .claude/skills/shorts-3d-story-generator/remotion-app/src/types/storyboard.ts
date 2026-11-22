@@ -136,6 +136,8 @@ export const FX_TYPES = [
 	'tsunami',
 	'bubbles',
 	'splash',
+	'debris',
+	'rays',
 ] as const;
 export const HAND_FX = ['fire', 'ice', 'zap', 'glow'] as const;
 export const PROP_TYPES = ['car', 'crib', 'curtains', 'jar', 'backpack', 'table', 'cake', 'boulder', 'stairs', 'door', 'bus', 'bike', 'ball',
@@ -235,6 +237,8 @@ export const cameraSchema = z.object({
 	size: z.number().default(1),
 	/** over-the-shoulder: size of the character looked at (look up at a giant's face) */
 	lookScale: z.number().optional(),
+	/** a moving take: 'orbit' sweeps around the subject, 'push' dollies in through the shot */
+	move: z.enum(['orbit', 'push', 'none']).optional(),
 });
 
 export const propSchema = z.object({
@@ -309,6 +313,10 @@ export const shotSchema = z.object({
 	decor: z.enum(['none', 'halloween', 'winter', 'party', 'spooky']).default('none'),
 	/** background-life density 0..1 (0 for lonely / intimate moments) */
 	life: z.number().default(1),
+	/** a dramatic moment (three/drama.ts): kind + the absolute time of the dramatic beat */
+	drama: z.object({kind: z.enum(['impact', 'shock', 'reveal', 'loss', 'chase']), at: z.number(), level: z.number().default(1),
+		/** world speed through the hit (0.35 = slow motion); camera, sound and captions keep real time */
+		slowmo: z.number().optional()}).optional(),
 });
 
 export const wordSchema = z.object({

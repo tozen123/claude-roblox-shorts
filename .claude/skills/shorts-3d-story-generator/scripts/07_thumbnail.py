@@ -106,6 +106,10 @@ def candidates(sb: dict, story: dict) -> list[dict]:
             if hero in ids:
                 sc += 3.5  # the story's hero on the cover
             sc += ACT.get(sh.get("act", 1), 0)
+            dr = sh.get("drama")
+            if dr:  # the story's dramatic moments are the strongest covers (the hit, the shock, the reveal)
+                sc += {"impact": 3, "shock": 2.5, "reveal": 2.5, "loss": 2, "chase": 1.5}.get(dr["kind"], 1)
+                notes.append(f"drama:{dr['kind']}")
             if sh.get("lighting") in ("storm", "night") and imp:
                 sc += 1
             if not mains:
