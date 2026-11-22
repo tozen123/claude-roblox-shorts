@@ -1,7 +1,7 @@
 import type {Shot, Vec3} from '../types/storyboard';
 import {CameraState, cameraState} from './CameraRig';
-import {easeInOut, lerp} from './common';
-import {floorOf} from './Environments';
+import {PALETTES, easeInOut, lerp} from './common';
+import {ENV_INTERIOR, floorOf} from './Environments';
 import {actorPos} from './motion';
 
 /**
@@ -12,14 +12,55 @@ import {actorPos} from './motion';
  *  whip       fast sideways swing out of the old shot and into the new one, with motion blur
  *  zoom       crash zoom into the old shot, the new one settles from wide
  *  dip_black / dip_white  a short fade for time jumps / flashbacks
+ *  sky        SCENE transition through the shared sky: the camera tilts up into the sky (the Sun/Moon
+ *             face carries over), the cut happens in the sky, the new shot tilts down onto its place
+ *  floor      the same through the floor (interiors / no sky)
+ *  pass       an object of the OUTGOING set (tree trunk, lamp post, wall edge, rock, ice pillar)
+ *             sweeps across the lens while the camera trucks sideways; the cut hides behind it
  * Everything is a pure function of t.
  */
 
-export type Transition = 'cut' | 'pan' | 'whip' | 'zoom' | 'dip_black' | 'dip_white';
+export type Transition = 'cut' | 'pan' | 'whip' | 'zoom' | 'dip_black' | 'dip_white' | 'sky' | 'floor' | 'pass';
 export const WHIP_T = 0.16;
 export const ZOOM_OUT_T = 0.22;
 export const ZOOM_IN_T = 0.32;
 export const DIP_T = 0.28;
+export const TILT_OUT_T = 0.55;
+export const TILT_IN_T = 0.75;
+export const PASS_T = 0.26;
+
+/** pitch the view up (+) or down (-) around the camera position */
+const pitch = (c: CameraState, delta: number, rise: number): CameraState => {
+	const d = [c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]];
+	const h = Math.hypot(d[0], d[2]) || 1e-6;
+	const len = Math.hypot(h, d[1]);
+	const p0 = Math.atan2(d[1], h);
+	const p1 = Math.max(-1.45, Math.min(1.45, p0 + delta));
+	const nh = Math.cos(p1) * len;
+	const pos: Vec3 = [c.pos[0], c.pos[1] + rise, c.pos[2]];
+	return {...c, pos, look: [pos[0] + (d[0] / h) * nh, pos[1] + Math.sin(p1) * len, pos[2] + (d[2] / h) * nh]};
+};
+/** slide camera + target sideways (camera-right = +) */
+const truck = (c: CameraState, dist: number): CameraState => {
+	const dx = c.look[0] - c.pos[0];
+	const dz = c.look[2] - c.pos[2];
+	const h = Math.hypot(dx, dz) || 1e-6;
+	const rx = -dz / h;
+	const rz = dx / h;
+	return {...c, pos: [c.pos[0] + rx * dist, c.pos[1], c.pos[2] + rz * dist], look: [c.look[0] + rx * dist, c.look[1], c.look[2] + rz * dist]};
+};
+const smooth = (x: number) => easeInOut(Math.max(0, Math.min(1, x)));
+
+/** The foreground object a `pass` transition sweeps across the lens, chosen from the outgoing set. */
+export type Occluder = {k: number; kind: 'trunk' | 'pole' | 'wall' | 'rock' | 'ice' | 'curtain'; env: string};
+export const occluderKind = (env: string, interior: boolean): Occluder['kind'] => {
+	if (interior) return env === 'stage' ? 'curtain' : 'wall';
+	if (/forest|park|tree|suburban|beach|camp|yard|garden/.test(env)) return 'trunk';
+	if (/cliff|canyon|mountain|underwater|cave/.test(env)) return 'rock';
+	if (/frozen|snow|ice|winter/.test(env)) return 'ice';
+	return 'pole';
+};
+const isInterior = (s: Shot) => s.interior ?? (ENV_INTERIOR as Record<string, boolean>)[s.env] ?? false;
 
 /** The camera of one shot at absolute time t (with actor tracking). */
 export const shotCamera = (shot: Shot, t: number, punch: boolean): CameraState => {
@@ -50,7 +91,7 @@ const rotateLook = (c: CameraState, ang: number): CameraState => {
 	return {...c, look: [c.pos[0] + dx * cs - dz * sn, c.look[1], c.pos[2] + dx * sn + dz * cs]};
 };
 
-export type TransitionState = {cam: CameraState; blur: number; streak: number; zoomBlur: number; dip: {color: string; a: number} | null; isCut: boolean};
+export type TransitionState = {cam: CameraState; blur: number; streak: number; zoomBlur: number; dip: {color: string; a: number} | null; isCut: boolean; occluder: Occluder | null};
 
 /** Camera + overlay state for shot i at time t, including the in/out halves of its transitions. */
 export const transitionState = (shots: Shot[], i: number, t: number): TransitionState => {
@@ -64,6 +105,8 @@ export const transitionState = (shots: Shot[], i: number, t: number): Transition
 	let streak = 0;
 	let zoomBlur = 0;
 	let dip: {color: string; a: number} | null = null;
+	let occluder: Occluder | null = null;
+	const tiltDir = (x: Transition) => (x === 'floor' ? -1 : 1);
 
 	// ---- incoming half (this shot's own transition)
 	if (prev && tr === 'pan' && prev.env === shot.env) {
@@ -88,6 +131,17 @@ export const transitionState = (shots: Shot[], i: number, t: number): Transition
 		zoomBlur = k * k;
 	} else if ((tr === 'dip_black' || tr === 'dip_white') && localT < DIP_T) {
 		dip = {color: tr === 'dip_black' ? '#000000' : '#FFFFFF', a: 1 - localT / DIP_T};
+	} else if ((tr === 'sky' || tr === 'floor') && localT < TILT_IN_T) {
+		// arrive from the sky / floor: start tilted, settle onto the new place
+		const w = 1 - smooth(localT / TILT_IN_T);
+		cam = pitch(cam, tiltDir(tr) * 0.8 * w, 0.5 * w * tiltDir(tr));
+		blur = Math.max(blur, 0.25 * w * w);
+		if (tr === 'sky') dip = {color: PALETTES[shot.lighting].skyMid, a: 0.35 * w * w};
+	} else if (tr === 'pass' && prev && localT < PASS_T) {
+		const k = localT / PASS_T;
+		occluder = {k: -1.25 * k, kind: occluderKind(prev.env, isInterior(prev)), env: prev.env};
+		cam = truck(cam, 0.6 * (1 - k));
+		blur = Math.max(blur, 0.2 * (1 - k));
 	}
 
 	// ---- outgoing half (the next shot's transition starts inside this one)
@@ -106,7 +160,21 @@ export const transitionState = (shots: Shot[], i: number, t: number): Transition
 		} else if ((nt === 'dip_black' || nt === 'dip_white') && left < DIP_T) {
 			const a = 1 - left / DIP_T;
 			if (!dip || a > dip.a) dip = {color: nt === 'dip_black' ? '#000000' : '#FFFFFF', a};
+		} else if ((nt === 'sky' || nt === 'floor') && left < TILT_OUT_T) {
+			// leave through the sky / floor: tilt away from the action, the next place shares the sky
+			const w = smooth(1 - left / TILT_OUT_T);
+			cam = pitch(cam, tiltDir(nt) * 0.8 * w, 0.5 * w * tiltDir(nt));
+			blur = Math.max(blur, 0.25 * w * w);
+			if (nt === 'sky') {
+				const a = 0.35 * w * w;
+				if (!dip || a > dip.a) dip = {color: PALETTES[next.lighting].skyMid, a};
+			}
+		} else if (nt === 'pass' && left < PASS_T) {
+			const k = 1 - left / PASS_T;
+			occluder = {k: 1.25 * (1 - k), kind: occluderKind(shot.env, isInterior(shot)), env: shot.env};
+			cam = truck(cam, -0.6 * k);
+			blur = Math.max(blur, 0.2 * k);
 		}
 	}
-	return {cam, blur, streak, zoomBlur, dip, isCut: tr === 'cut'};
+	return {cam, blur, streak, zoomBlur, dip, isCut: tr === 'cut', occluder};
 };

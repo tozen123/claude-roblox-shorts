@@ -64,6 +64,12 @@ def _user(path: Path) -> dict:
         return {}
 
 
+def safe_title(title: str, limit: int = 120) -> str:
+    """A story title as a file name (Windows-safe, keeps spaces and case)."""
+    t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", title or "").strip().rstrip(".")
+    return t[:limit].rstrip() or "short"
+
+
 def character_presets() -> dict:
     """Shipped presets + the user's saved characters (user wins)."""
     return {**CHAR_LIB["presets"], **_user(USER_CHARS)}

@@ -30,6 +30,7 @@ HOOK_WINDOW = 5.0
 HOOK_MAX_SHOT = 1.7
 MAX_SHOT = 2.8
 MIN_SHOT = 0.75
+INDOOR = {"classroom", "museum", "stage", "school_hallway", "bedroom", "underwater"}  # no shared sky
 SPACING = 2.3  # an R6 body incl. arms is ~2.1 wide: side-by-side actors must not clip
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
 WHOOSH_CUT_VOL = 0.09  # soft cue on otherwise-silent cuts (was 0.16)
@@ -985,9 +986,41 @@ class Planner:
           new set + time-jump words                      -> dip to black
           new set + an arrival / big reveal              -> crash zoom
           new set while someone runs / flies / dodges    -> whip pan
-          any other change of set                        -> hard cut (refs: 94 % cuts, 3 % whips, 3 % dips)
+          any other change of set -> a SCENE transition where camera and world work together:
+            outdoors -> outdoors (time passes / new act)  -> sky: tilt up into the shared sky (Sun/Moon
+                                                             face carries over), tilt down onto the new place
+            indoors  -> indoors                           -> floor: the same through the floor
+            otherwise / short shots                       -> pass: an object of the outgoing set (trunk,
+                                                             lamp post, wall edge, rock…) wipes the lens
+            consecutive scene transitions alternate so they never repeat back to back
           inside the 0-5 s hook                          -> hard cuts only (fast hook rhythm)"""
         pans_row = 0
+        last_scene = None
+
+        def indoor(s: dict) -> bool:
+            spec = self.sets.get(s["env"])
+            if spec:
+                return bool(spec.get("interior")) or spec.get("sky") == "none" or (spec.get("base") in INDOOR)
+            return s["env"] in INDOOR
+
+        def scene_tr(pr: dict, sh: dict) -> str:
+            nonlocal last_scene
+            long_enough = pr["end"] - pr["start"] >= 0.9 and sh["end"] - sh["start"] >= 0.9
+            a, b = indoor(pr), indoor(sh)
+            if not long_enough:
+                tr = "pass" if min(pr["end"] - pr["start"], sh["end"] - sh["start"]) >= 0.45 else "cut"
+            elif not a and not b:
+                tr = "sky" if (sh["lighting"] != pr["lighting"] or sh["act"] != pr["act"] or last_scene != "sky") else "pass"
+            elif a and b:
+                tr = "floor" if (sh["act"] != pr["act"] or last_scene != "floor") else "pass"
+            else:
+                tr = "pass"  # through a doorway / wall edge between inside and outside
+            if tr == last_scene and tr in ("sky", "floor") and long_enough:
+                tr = "pass"
+            if tr != "cut":
+                last_scene = tr
+            return tr
+
         for k, sh in enumerate(self.shots):
             if k == 0:
                 sh["transition"] = "cut"
@@ -1004,13 +1037,14 @@ class Planner:
                 if self.FLASHBACK.search(text):
                     tr = "dip_white"
                 elif self.TIME_SKIP.search(text) or (self.TIME_SOFT.search(text) and sh["act"] != pr["act"]):
-                    tr = "dip_black"
+                    # time passing reads best in the sky (day -> night) when both places have one
+                    tr = "sky" if not indoor(pr) and not indoor(sh) and pr["end"] - pr["start"] >= 0.9 else "dip_black"
                 elif arrival:
                     tr = "zoom"
                 elif any(a["anim"] in ("run", "fly", "dodge", "roll") for a in pr["actors"] + sh["actors"] if not a.get("extra")):
                     tr = "whip"  # motion carries across the change of place
                 else:
-                    tr = "cut"
+                    tr = scene_tr(pr, sh)
             elif bubble_start:
                 tr = "cut"
             elif first_of_moment:

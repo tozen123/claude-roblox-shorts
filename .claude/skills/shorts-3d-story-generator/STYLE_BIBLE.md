@@ -282,6 +282,16 @@ moving takes of 4.5–7.8 s (median) that follow the action. Never Let Go is mos
 The pipeline therefore uses:
 - **pan (no cut)** to carry the camera on to the next action in the same set;
 - **hard cuts** for new angles, dialogue turns and most changes of place;
+- **scene transitions** where camera and world work together for most changes of place:
+  - **sky**: outdoors to outdoors, especially when time passes or an act changes. The camera tilts
+    up about 0.8 rad into the shared sky, where the Sun/Moon face carries over and the sky colours
+    blend, then the new shot tilts down onto its place.
+  - **floor**: the same idea indoors.
+  - **pass**: a piece of the outgoing set sweeps across the lens just in front of the camera while
+    it trucks sideways, and the cut hides behind it. The piece is a tree trunk in parks, a lamp post
+    in streets, a wall edge with door trim indoors, a rock on cliffs, an ice pillar on frozen sets,
+    and a curtain on stage. Pass is also used between inside and outside, or when shots are short.
+  - Scene transitions alternate, so the same one never runs twice in a row.
 - **whips** only when motion carries across a change of place;
 - **a crash zoom** for arrivals;
 - **dips** for flashbacks (white) and time jumps (black);

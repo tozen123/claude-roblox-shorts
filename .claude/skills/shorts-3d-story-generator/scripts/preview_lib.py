@@ -52,9 +52,14 @@ def render(sb: dict, frames: list[int], out: Path, scale: float = 0.4) -> list[P
         w.writeframes(b"\x00\x00" * 2205)
     sb["audio"] = {"dir": "runs/_preview", "voice": "silence.wav", "voiceVolume": 1.0, "bgm": [],
                    "duckedVolume": 0.2, "openVolume": 0.5, "speech": [], "sfx": []}
+    return stills(sb, frames, out, scale)
+
+
+def stills(props_obj: dict, frames: list[int], out: Path, scale: float = 0.4, name: str = "props.json") -> list[Path]:
+    """Render chosen frames of a full props object (storyboard + audio) with remotion-app/stills.mjs."""
     out.mkdir(parents=True, exist_ok=True)
-    props = out / "props.json"
-    props.write_text(json.dumps(sb), encoding="utf-8")
+    props = out / name
+    props.write_text(json.dumps(props_obj), encoding="utf-8")
     r = subprocess.run(["node", "stills.mjs", str(props.resolve()), str(out.resolve()), ",".join(map(str, frames)), str(scale)],
                        cwd=APP, capture_output=True, text=True, shell=sys.platform == "win32")
     if r.returncode:

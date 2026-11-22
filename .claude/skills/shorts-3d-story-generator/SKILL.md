@@ -78,7 +78,7 @@ a web page does not count. After approval:
 `python "$S/01_generate_story.py" --workdir shorts-output/<slug> --approve`
 (every later stage exits 2 until this is recorded).
 
-## STAGES 3–7 — one runner
+## STAGES 3–7 — one runner (+ thumbnail and title-named outputs)
 
 1. **Preview** (voice → storyboard → assets → labelled stills of the key moments, ~1 min):
    `python "$S/run.py" --workdir shorts-output/<slug> --preview auto`
@@ -88,10 +88,20 @@ a web page does not count. After approval:
    `python "$S/run.py" --workdir shorts-output/<slug> [--out <path>.mp4]`
    It prints 1–4 lines per stage (full logs in `<workdir>/logs/`), runs QA, auto-fixes known QA
    failures once (music re-level, stale re-plan, re-render), and records the run in the learnings.
-   Exit 0 = QA passed.
-3. **Look** at `qa_frames/contact_sheet.jpg` yourself. On a visual defect, fix it and re-run from the
+   Exit 0 = QA passed. The last stage (`07_thumbnail.py`) picks the best moment of the video for the
+   thumbnail and writes the final deliverables under the story title:
+   - `<Title>.mp4`;
+   - `<Title> - thumbnail.png` (1080×1920 cover) and `<Title> - thumbnail 16x9.png`;
+   - `thumbnail_candidates.jpg` (the moments it compared, the winner starred).
+
+   Give the draft a hook for the thumbnail: `"thumbnail": {"text": "ZERO POWERS?", "highlight": "ZERO"}`.
+   Use 2–4 words of curiosity, not the title. Optional: `"at": <seconds>` and `"aim": "<actor id>"`.
+   This is packaging, so it needs no story re-approval.
+   Re-run alone with `python "$S/07_thumbnail.py" --workdir <dir> [--at 88.7] [--text "..."]`.
+3. **Look** at `qa_frames/contact_sheet.jpg` and `thumbnail.png` / `thumbnail_candidates.jpg` yourself
+   (if another candidate is clearly the better cover, re-run 07 with `--at`). On a visual defect, fix it and re-run from the
    right stage (`--from storyboard|assets|render`).
-4. Report the MP4 path, QA result and anything unverified (e.g. offline voice).
+4. Report the title-named MP4 and thumbnail paths, QA result and anything unverified (e.g. offline voice).
 
 Runner options: `--voice-id ID`, `--no-cache` (fresh ElevenLabs take, costs credits), `--bgm FILE
 --loop-start 0 --loop-end 20` (music track; loop end snaps to the nearest clean seam), `--synth-bgm`,

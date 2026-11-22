@@ -239,7 +239,7 @@ const DRAW: Record<string, (ctx: Ctx, S: number, c: string, seed: number) => voi
 		ctx.fillRect(0, 0, S, S);
 		const r = rng(seed);
 		for (let i = 0; i < 40; i++) {
-			ctx.fillStyle = rgba(r() < 0.5 ? shade(c, -0.06) : shade(c, 0.06), 0.5);
+			ctx.fillStyle = rgba(r() < 0.5 ? shade(c, -0.05) : shade(c, 0.05), 0.22);
 			ctx.beginPath();
 			ctx.ellipse(r() * S, r() * S, 10 + r() * 30, 10 + r() * 30, 0, 0, Math.PI * 2);
 			ctx.fill();

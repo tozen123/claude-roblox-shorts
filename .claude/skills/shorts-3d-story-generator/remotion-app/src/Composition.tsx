@@ -7,6 +7,7 @@ import {Ambience} from './three/Ambience';
 import {registerExpressions} from './three/faces';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
 import {CameraRig, projectToScreen} from './three/CameraRig';
+import {SceneWipe} from './three/SceneWipe';
 import {transitionState} from './three/transitions';
 import {PALETTES} from './three/common';
 import {actorPos} from './three/motion';
@@ -97,11 +98,24 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const baseCam = trs.cam;
 	// impact / thunder shake + heartbeat FOV pulse (deterministic, from the SFX timeline)
 	const sh = shakeAt(cues, shot, t);
-	const cam = {
+	const thumb = sb.thumbnail;
+	let cam = {
 		pos: [baseCam.pos[0] + sh.dx, baseCam.pos[1] + sh.dy, baseCam.pos[2]] as Vec3,
 		look: [baseCam.look[0] + sh.dx * 0.6, baseCam.look[1] + sh.dy * 0.6, baseCam.look[2]] as Vec3,
-		fov: baseCam.fov * sh.fovMul,
+		fov: (baseCam.fov * sh.fovMul) / (thumb ? thumb.punch : 1),
 	};
+	// thumbnail: re-aim on the chosen subject's face and dolly in so it reads at phone size
+	const aimed = thumb?.aim ? shot.actors.find((x) => x.id === thumb.aim) : undefined;
+	if (thumb && aimed) {
+		const ap = actorPos(aimed, t, p);
+		// action poses lean / lunge forward: aim a little ahead along the facing direction
+		const lead = 0.55 * (aimed.scale ?? 1);
+		const tgt: Vec3 = [ap[0] + Math.sin(aimed.rotY) * lead, ap[1] + floorY + 2.0 * (aimed.scale ?? 1), ap[2] + Math.cos(aimed.rotY) * lead];
+		const d = [cam.pos[0] - tgt[0], cam.pos[1] - tgt[1], cam.pos[2] - tgt[2]];
+		const len = Math.hypot(d[0], d[1], d[2]) || 1;
+		const k = Math.min(1, thumb.dist / len);
+		cam = {...cam, pos: [tgt[0] + d[0] * k, tgt[1] + d[1] * k, tgt[2] + d[2] * k] as Vec3, look: [tgt[0], tgt[1] + 0.45, tgt[2]] as Vec3}; // face sits below the hook text
+	}
 	const P = PALETTES[shot.lighting];
 	const atmos = custom
 		? {fog: custom.fog?.color, near: custom.fog?.near, far: custom.fog?.far, bg: custom.bg, noSky: custom.sky === 'none' || !!custom.interior}
@@ -191,7 +205,14 @@ export const Short: React.FC<Storyboard> = (sb) => {
 
 	return (
 		<AbsoluteFill style={{backgroundColor: P.skyBottom}}>
-			<AbsoluteFill style={{filter: trs.blur > 0.02 ? `blur(${(trs.blur * 10).toFixed(2)}px)` : undefined}}>
+			<AbsoluteFill
+				style={{
+					filter:
+						[trs.blur > 0.02 ? `blur(${(trs.blur * 10).toFixed(2)}px)` : '', thumb ? `saturate(${1 + 0.32 * thumb.grade}) contrast(${1 + 0.14 * thumb.grade}) brightness(${1 + 0.05 * thumb.grade})` : '']
+							.filter(Boolean)
+							.join(' ') || undefined,
+				}}
+			>
 			<ThreeCanvas
 				width={width}
 				height={height}
@@ -247,13 +268,14 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				</group>
 				<Ambience decor={shot.decor} env={(custom?.base ?? shot.env) as EnvName} lighting={shot.lighting} t={t} focus={shot.camera.focus} floorY={floorY} />
 					<Effects fx={shot.fx} t={t} shotStart={shot.start} shotEnd={shot.end} floorY={floorY} center={shot.camera.focus} actors={shot.actors} p={p} />
+				<SceneWipe occ={trs.occluder} cam={cam} aspect={width / height} />
 			</ThreeCanvas>
 			</AbsoluteFill>
 
 			{/* grade: vignette + storm tint + lightning flash */}
 			<AbsoluteFill
 				style={{
-					background: 'radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.38) 100%)',
+					background: `radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) ${thumb ? 45 : 55}%, rgba(0,0,0,${thumb ? 0.5 : 0.38}) 100%)`,
 					pointerEvents: 'none',
 				}}
 			/>
@@ -267,7 +289,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 			) : null}
 			{trs.dip ? <AbsoluteFill style={{backgroundColor: trs.dip.color, opacity: Math.min(1, trs.dip.a)}} /> : null}
 
-			{shot.ui.map((u, i) => {
+			{(thumb ? [] : shot.ui).map((u, i) => {
 				if (t < u.start || t >= u.end) return null;
 				const age = t - u.start;
 				const remaining = u.end - t;
@@ -295,7 +317,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				);
 			})}
 
-			<PopCaptions captions={sb.captions} t={t} width={width} height={height} style={sb.captionStyle} />
+			{thumb ? null : <PopCaptions captions={sb.captions} t={t} width={width} height={height} style={sb.captionStyle} />}
 			<AudioTrack audio={sb.audio} />
 		</AbsoluteFill>
 	);

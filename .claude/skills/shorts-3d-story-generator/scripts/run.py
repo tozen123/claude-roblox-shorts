@@ -27,9 +27,9 @@ sys.path.insert(0, str(HERE))
 import learnings  # noqa: E402
 import pipeline_common as C  # noqa: E402
 
-STAGES = ["voice", "storyboard", "assets", "render", "qa"]
+STAGES = ["voice", "storyboard", "assets", "render", "qa", "thumbnail"]
 SCRIPT = {"voice": "02_generate_voice.py", "storyboard": "03_plan_storyboard.py", "assets": "04_prepare_assets.py",
-          "render": "05_render_video.py", "qa": "06_qa_validator.py"}
+          "render": "05_render_video.py", "qa": "06_qa_validator.py", "thumbnail": "07_thumbnail.py"}
 
 # QA failure (substring of the check name) -> first stage to re-run, and what the fix is
 FIXES = [
@@ -37,7 +37,7 @@ FIXES = [
     (("duration", "sync", "caption", "cut", "shot", "Sun/Moon", "narration starts"), "storyboard", "re-plan from current timestamps"),
     (("decodes", "frozen", "black", "frame", "motion", "distinct"), "render", "re-render"),
 ]
-KEEP = re.compile(r"^\[(voice|storyboard|assets|render|qa)\]|FAIL|BLOCKED|Error|error:", re.I)
+KEEP = re.compile(r"^\[(voice|storyboard|assets|render|qa|thumbnail)\]|FAIL|BLOCKED|Error|error:", re.I)
 NOISE = re.compile(r"^\[render\s+\d+s\] (Rendered|Encoded)|preview sheet|stills ->")
 
 
@@ -112,19 +112,22 @@ def main() -> int:
             x += ["--synth-bgm"] if a.synth_bgm else []
         elif stage == "render":
             x += ["--preview", a.preview] if a.preview else ["--out", str(out)]
-        elif stage == "qa":
+        elif stage in ("qa", "thumbnail"):
             x += ["--video", str(out)]
         return x
 
     todo = STAGES[STAGES.index(a.start):]
     if a.preview:
-        todo = [s for s in todo if s != "qa"]
+        todo = [s for s in todo if s not in ("qa", "thumbnail")]
     fixes: list[str] = []
     for attempt in range(2):
         for stage in todo:
             code = run_stage(stage, wd, args_for(stage), logs)
             if code == 2:
                 return 2
+            if code != 0 and stage == "thumbnail":
+                print("[run] thumbnail stage failed (video is fine); re-run: 07_thumbnail.py --workdir <dir>")
+                continue
             if code != 0 and stage != "qa":
                 learnings.record(wd, fixes)
                 return 1
@@ -148,7 +151,10 @@ def main() -> int:
         todo = STAGES[STAGES.index(first):]
     rec = learnings.record(wd, fixes)
     bad = failed_checks(wd)
-    print(f"[run] {'DONE' if not bad else 'QA FAILED: ' + '; '.join(bad)} -> {out}")
+    titled = wd / f"{C.safe_title(story.get('title') or wd.name)}.mp4"
+    print(f"[run] {'DONE' if not bad else 'QA FAILED: ' + '; '.join(bad)} -> {titled if titled.exists() else out}")
+    if (wd / "thumbnail.png").exists():
+        print(f"[run] thumbnail -> {wd / 'thumbnail.png'} (+ 16x9, candidates: thumbnail_candidates.jpg)")
     if rec:
         print(f"[run] learned: {rec['voice_key']} {rec['wpm']} WPM, {rec['words']} words -> {rec['duration']:.1f} s "
               f"(Stage-1 estimate {rec.get('est_seconds_stage1')} s)")

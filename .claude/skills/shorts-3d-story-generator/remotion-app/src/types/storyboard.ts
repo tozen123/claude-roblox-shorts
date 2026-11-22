@@ -270,7 +270,7 @@ export const shotSchema = z.object({
 	ui: z.array(uiSchema).default([]),
 	text: z.string().default(''),
 	/** how this shot begins (see three/transitions.ts) */
-	transition: z.enum(['cut', 'pan', 'whip', 'zoom', 'dip_black', 'dip_white']).default('cut'),
+	transition: z.enum(['cut', 'pan', 'whip', 'zoom', 'dip_black', 'dip_white', 'sky', 'floor', 'pass']).default('cut'),
 	/** themed set dressing layered on any set */
 	decor: z.enum(['none', 'halloween', 'winter', 'party', 'spooky']).default('none'),
 	/** background-life density 0..1 (0 for lonely / intimate moments) */
@@ -330,6 +330,8 @@ export const storyboardSchema = z.object({
 	sets: z.record(z.string(), z.any()).default({}),
 	/** story-defined reusable expressions (face-rig parameters, optional "base" expression) */
 	expressions: z.record(z.string(), z.any()).default({}),
+	/** thumbnail mode (scripts/07_thumbnail.py): no captions / UI, camera punch-in, punchier grade */
+	thumbnail: z.object({punch: z.number().default(1.12), grade: z.number().default(1), aim: z.string().optional(), dist: z.number().default(7.2)}).optional(),
 });
 
 export type Vec3 = z.infer<typeof vec3>;

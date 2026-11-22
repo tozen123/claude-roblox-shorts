@@ -55,6 +55,8 @@ CURATED = [
     "Fights: one fight interaction per sentence/moment (grab, roll_under, misdirect, sidestep, charge with \"hit\": the impact word); stage taught moves twice (lesson + climax). Never leave a fight beat as two idle actors or an empty shot.",
     "Cast from the character library (characters.py --list; \"preset\" + overrides) and save strong new characters with characters.py --save; use the textured wardrobe (shirtStyle/pantsStyle/shirt2/shirtLogo/accessories) so nobody wears a flat block of colour.",
     "Faces are animated rigs: pick expressions that change on the right word (exprTimeline), give speakers a bubble or talk window so their mouth moves, and create missing expressions once with face_lab.py --new instead of settling for a near miss.",
+    "Changes of place use scene transitions (sky / floor / pass) chosen by the planner; keep shots around a change >= 0.9 s so the tilt or wipe has room, otherwise it falls back to a pass or a cut.",
+    "Every run ends with a thumbnail picked from the best moment (impact + strong framed face + hero + conflict): write a 2-4 word curiosity hook in story \"thumbnail\".text, check thumbnail_candidates.jpg, and override with --at when another moment is clearly stronger.",
     "Touch is solved, not posed: interactions carry hand contact points; never stage two bodies closer than ~2.2 side by side (R6 width with arms ~2.1) or hands/arms clip.",
 ]
 
