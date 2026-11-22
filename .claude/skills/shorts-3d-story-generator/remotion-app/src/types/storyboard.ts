@@ -168,7 +168,7 @@ export const actorSchema = z.object({
 	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
 	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
 	propFrom: z.number().optional(),
 	propUntil: z.number().optional(),
@@ -207,6 +207,10 @@ export const cameraSchema = z.object({
 	seed: z.number().default(0),
 	/** actor id the camera follows while it moves (focus tracks its interpolated position) */
 	track: z.string().optional(),
+	/** size of the framed subject (giants > 1): the camera backs off AND rises with it */
+	size: z.number().default(1),
+	/** over-the-shoulder: size of the character looked at (look up at a giant's face) */
+	lookScale: z.number().optional(),
 });
 
 export const propSchema = z.object({
@@ -266,7 +270,7 @@ export const shotSchema = z.object({
 	interior: z.boolean().optional(),
 	lighting: z.enum(LIGHTINGS),
 	sky: z.object({
-		body: z.enum(['sun', 'moon']),
+		body: z.enum(['sun', 'moon', 'none']),
 		emotion: z.enum(SKY_EMOTIONS),
 	}),
 	camera: cameraSchema,

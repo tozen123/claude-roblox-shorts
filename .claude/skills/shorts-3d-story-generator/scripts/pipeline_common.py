@@ -184,7 +184,7 @@ ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", 
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
       "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "none"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",

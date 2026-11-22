@@ -164,6 +164,19 @@ negations ("I can't fly") are skipped:
   at night and in storms, and none in lonely moments. The hallway is a deep corridor, and the storm
   street opens onto a receding avenue.
 
+**Shared stage:** a set keeps its cast for as long as the story stays there. Everyone who will speak or act
+in that set is already standing at their mark, and everyone who was there stays until they leave
+(`exit_*`, `flee`, `rise`, `retreat`). So the next line is a camera **pan** to its subject, never people
+vanishing or popping in. People who walk, run, drop or portal in still make their entrance.
+- A line whose cast is all new and would stand on someone else gets moved, as a group, to the free mark
+  nearest the last subject, so the pan is short. Later lines of that staging follow the move.
+- A bystander standing between a close camera and its subject steps out of that one shot.
+- The same person at another age (`same_as`) arriving starts a fresh stage and is a cut, not a pan.
+- `"linger": false` on a beat gives an empty shot.
+
+Stage a list of people ("My dad got…, my sister got…") in one set as separate moments; the planner lays
+them out side by side.
+
 **Continuity:** an actor who already arrived in the previous moment of the same set never enters again (a
 beat's entrance is not replayed per sentence); QA checks "no replayed entrances". Put a movement on the
 sentence that names it (a moment `on` that word, with `pos`/`to`).
@@ -178,6 +191,7 @@ beat or moment turns inference off.
 | `decor` | `halloween winter party spooky` themed dressing on any set (also inferred from words; story-level `"decor"` applies everywhere) |
 | `lighting` / `sky` | `day golden night storm` / `smiling worried frowning crying` (`sky_body` auto) |
 | `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking` |
+| framing | beat/moment `"camFocus": "<id>"` (or a point `[x, y, z]`) keeps every shot of the line on that actor/spot, and close shots never chase a runner across the set. `"camYaw": <rad>` orbits the camera (about 1.3 = side-on, which reads a standoff, a walk-up or a slope). A single listed camera is honoured in a new place. Over-the-shoulder is always taken over the smaller character's shoulder, looking up at a giant (never from behind a giant's back) |
 | `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`neutral happy excited sad shocked crying angry worried determined scared smug laughing love confused sleepy embarrassed furious surprised`, or a custom one), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
 | `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
 | action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
@@ -185,7 +199,7 @@ beat or moment turns inference off.
 | `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder stairs door bus bike ball books dog cat pumpkin gift trophy boat tree bench sign`; `at: [x, z]` to place exactly |
 | `interaction` | `{"type": "hug", "a": "max", "b": "eli"}` — `hug hold_hands give high_five push whisper comfort laugh_at turn_away walk_together fly_together look_at` (+ `"prop": "cup"` for give). Staged with distance, facing, eye contact, complementary poses, timed hand-off, and hand **contact points** (palms meet / rest on a shoulder / against a chest / around a back) solved per arm so hands touch the partner's surface and never sink into the body. Also inferred from the line ("hugged", "gave", "pushed", "laughed at", "didn't look down"...) |
 | fights | `interaction` types `grab strike kick dodge roll_under misdirect sidestep charge standoff` — choreographed in profile with exact distances, one-shot anims (`stance strike duck lunge` + `roll kick hit fall`), knockback, impact burst/shake/foley on the hit. `"on": "<word>"` = when it starts, `"hit": "<word>"` = the impact word (e.g. `{"type": "charge", "a": "kai", "b": "boss", "on": "Three", "hit": "Crack!"}`); `misdirect` takes `"c"` (the ally who takes the blow). A held prop on the victim of a `charge` shatters. Inferred from "grabbed my arm", "rolled under", "hit his friend instead", "stepped left", "kicked", "punched". Give every fight beat its own interaction (one per moment) — a fight is a sequence of moves, not two people standing |
-| acting | actors look at whoever speaks / their partner automatically; `lookAt: "id"` to force it; `exprTimeline: [{"t": 12.3, "e": "crying"}]`; anims `nod listen hug give receive high_five push whisper comfort`; held props `cup umbrella` |
+| acting | actors look at whoever speaks / their partner automatically; `lookAt: "id"` to force it; `faceTo: "id"` turns the whole body (attack/defence anims with a `lookAt` turn automatically, the one attacked turns back to the attacker, walkers face where they go, an explicit `rotY` wins); someone in the previous shot of the same set stays as background instead of vanishing (`"linger": false` to drop them); held weapons (sword spear hammer bow shield lantern) use a Roblox tool-hold pose; `exprTimeline: [{"t": 12.3, "e": "crying"}]`; anims `nod listen hug give receive high_five push whisper comfort`; held props `cup umbrella` |
 | `life` | background-people density 0..1 (default 1; lonely lines like "alone" drop it to 0) |
 | `moments` | `on` may be a phrase (`"Their leader"`) to pick the right occurrence; `[{"on": "Mrs.", "env": "...", "actors": [...], "cameras": [...], "fx": [...]}]` — a new shot set starting at that word |
 | `fx` | `"orbs:giver>taker"`, `"sparkles:id"`, `"rain"`, `"lightning"`, `"confetti"`, `"hearts:id"`, `"burst:id"`, `"aura:id"`, `"smoke:id"`, `"shockwave:id"`, `"shake"`, `"fire:id"` (fists), `"fireball:a>b"`, `"ice:id"`, `"zap:a>b"`, `"beam:victim>drainer"`, `"portal:id"`, `"explosion:id"`; dict form `{"type": "fire", "at": [x, y, z], "on": "word"}` |
@@ -256,7 +270,7 @@ beat or moment turns inference off.
   bench lamp lamp_row sign balloons bunting string_lights glow light grass`.
 - `at` is `[x, z]` (ground) or `[x, y, z]`; lines (`wall road path fence river bridge *_row string_lights`) go `at`→`to`.
 - Solid elements (house, building, wall, rock, tree, pool, water, stall, car, water_tower…) become
-  obstacles: the planner keeps every character out of them and inside `bounds`. Mark one `"walkable": true`
+  obstacles: the planner keeps every character out of them and inside `bounds`. Houses / house rows take `"lit": false` for a blackout (all windows dark). Mark one `"walkable": true`
   when the action happens in/on it (the pool they splash into, a stage).
 - Check the result for free before Stage 3: `python "$S/set_preview.py" --workdir shorts-output/<slug>`
   (wide + two-shot of every set → `set_preview/sheet.png`, ~20 s).

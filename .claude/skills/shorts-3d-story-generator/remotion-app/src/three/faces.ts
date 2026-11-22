@@ -37,7 +37,7 @@ export type FaceParams = {
 };
 type Motion = {tremble?: number; bounce?: number; twitch?: number; pulse?: number; dart?: number; flow?: number};
 export type ExpressionDef = Partial<FaceParams> & {motion?: Motion};
-export type FaceStyle = {eyeR: number; eyeDX: number; eyeY: number; mouthY: number; brow: number; lashes: number; iris: string | null; eyeRound: number};
+export type FaceStyle = {eyeR: number; eyeDX: number; eyeY: number; mouthY: number; brow: number; lashes: number; iris: string | null; eyeRound: number; ink?: string; eyesOnly?: number};
 
 const KEYS = ['eyeOpen', 'eyeScale', 'squint', 'lookX', 'lookY', 'browIn', 'browOut', 'browY', 'mouthCurve', 'mouthOpen', 'mouthWidth', 'teeth', 'tongue', 'blush', 'tears', 'sweat', 'sparkle', 'heartEyes'] as const;
 const MKEYS = ['tremble', 'bounce', 'twitch', 'pulse', 'dart', 'flow'] as const;
@@ -173,7 +173,7 @@ export const faceAt = (f: FaceInput): FaceParams => {
 };
 
 /* ---------------- drawing ---------------- */
-const INK = '#141414';
+const INK_DEFAULT = '#141414';
 
 const heart = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number) => {
 	ctx.beginPath();
@@ -193,9 +193,62 @@ const star4 = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number) =
 	ctx.fill();
 };
 
+/** Shadow beings: a face of smoke where only two glowing eyes show. The eyes still act: they blink,
+ * follow the gaze, slant down when angry, droop when sad, widen when scared, close to slits when happy. */
+const drawGlowEyes = (ctx: CanvasRenderingContext2D, P: FaceParams, st: FaceStyle, ink: string) => {
+	const eyeY = st.eyeY + P.lookY * 4;
+	const R = st.eyeR * P.eyeScale;
+	const rx = R * st.eyeRound;
+	const open = Math.max(0.06, P.eyeOpen * (1 - P.squint * 0.55));
+	const ry = R * 0.62 * open;
+	const ang = Math.max(-1, Math.min(1, P.browIn / 16)); // + angry slant, - sad droop
+	ctx.save();
+	ctx.shadowColor = ink;
+	ctx.shadowBlur = 26;
+	for (const side of [-1, 1]) {
+		const cx = 128 + side * st.eyeDX + P.lookX * 6;
+		ctx.fillStyle = ink;
+		ctx.beginPath();
+		ctx.ellipse(cx, eyeY, rx, ry, 0, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fill();
+		// lid cut: a slanted line over the top of the eye (inner corner down when angry, outer when sad)
+		if (Math.abs(ang) > 0.1) {
+			ctx.save();
+			ctx.shadowBlur = 0;
+			ctx.globalCompositeOperation = 'destination-out';
+			const inner = cx - side * rx; // toward the nose
+			const outer = cx + side * rx;
+			const dy = ang * ry * 1.1;
+			ctx.beginPath();
+			ctx.moveTo(inner - side * 6, eyeY - ry - 20);
+			ctx.lineTo(outer + side * 6, eyeY - ry - 20);
+			ctx.lineTo(outer + side * 6, eyeY - ry * 0.35 - dy);
+			ctx.lineTo(inner - side * 6, eyeY - ry * 0.35 + dy);
+			ctx.closePath();
+			ctx.fill();
+			ctx.restore();
+		}
+		// hot core
+		ctx.save();
+		ctx.shadowBlur = 0;
+		ctx.fillStyle = 'rgba(255,255,255,0.85)';
+		ctx.beginPath();
+		ctx.ellipse(cx + P.lookX * rx * 0.25, eyeY, rx * 0.35, Math.max(1.5, ry * 0.4), 0, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.restore();
+	}
+	ctx.restore();
+};
+
 export const drawFace = (ctx: CanvasRenderingContext2D, P: FaceParams, st: FaceStyle) => {
 	const S = 256;
+	const INK = st.ink ?? INK_DEFAULT;
 	ctx.clearRect(0, 0, S, S);
+	if (st.eyesOnly) {
+		drawGlowEyes(ctx, P, st, INK);
+		return;
+	}
 	ctx.lineCap = 'round';
 	ctx.lineJoin = 'round';
 	const eyeY = st.eyeY + P.lookY * 3;

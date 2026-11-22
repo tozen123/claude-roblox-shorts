@@ -42,10 +42,30 @@
     "bow": "hair bow (shirt2 colour)",
     "backpack": "school backpack worn on the back",
     "mask": "villain eye mask",
-    "earmuffs": "winter earmuffs"
+    "earmuffs": "winter earmuffs",
+    "smoke": "smoke face: dark smoke curls around the head and rises from the hood, glowing eyes stay visible (shadow beings)"
   },
   "surfaces": {
     "_doc": "Environment surface textures for sets (CustomSet element \"texture\", ground types, houses, buildings).",
-    "list": ["grass", "dirt", "sand", "snow", "asphalt", "concrete", "cobble", "brick", "stone", "planks", "wood", "shingles", "siding", "tiles", "plaster", "metal", "carpet", "water"]
+    "list": [
+      "grass",
+      "dirt",
+      "sand",
+      "snow",
+      "asphalt",
+      "concrete",
+      "cobble",
+      "brick",
+      "stone",
+      "planks",
+      "wood",
+      "shingles",
+      "siding",
+      "tiles",
+      "plaster",
+      "metal",
+      "carpet",
+      "water"
+    ]
   }
 }

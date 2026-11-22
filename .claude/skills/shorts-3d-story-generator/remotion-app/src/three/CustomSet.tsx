@@ -118,7 +118,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 				</group>
 			);
 		case 'house':
-			return <House position={p} rotY={rot} seed={seed} lighting={lighting} scale={sc * 1.3} />;
+			return <House position={p} rotY={rot} seed={seed} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} />;
 		case 'house_row':
 		case 'tree_row':
 		case 'lamp_row':
@@ -132,7 +132,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 					{Array.from({length: n}, (_, k) => {
 						const u = n === 1 ? 0.5 : k / (n - 1);
 						const q: V3 = [a[0] + (b[0] - a[0]) * u, 0, a[2] + (b[2] - a[2]) * u];
-						if (e.kind === 'house_row') return <House key={k} position={q} rotY={rot} seed={seed + k} lighting={lighting} scale={sc * 1.3} />;
+						if (e.kind === 'house_row') return <House key={k} position={q} rotY={rot} seed={seed + k} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} />;
 						if (e.kind === 'tree_row') return <Tree key={k} position={q} seed={seed + k} scale={sc * 1.3} lighting={lighting} t={t} />;
 						if (e.kind === 'lamp_row') return <Lamp key={k} position={q} lighting={lighting} t={t} />;
 						return <Box key={k} size={[0.2, 1.0 * sc, 0.12]} color={e.color ?? '#FFFFFF'} position={[q[0], 0.5 * sc, q[2]]} rotation={[0, ang + Math.PI / 2, 0]} r={0.03} />;

@@ -53,23 +53,25 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 		const len = Math.hypot(dx, dz) || 1;
 		const dir: Vec3 = [dx / len, 0, dz / len];
 		const perp: Vec3 = [dir[2], 0, -dir[0]];
-		const back = lerp(3.0, 2.5, p) * z;
-		const side = lerp(1.25, 1.0, p);
+		const osz = cam.size ?? 1; // a giant's shoulder is higher and wider
+		const back = lerp(3.0, 2.5, p) * z * osz;
+		const side = lerp(1.25, 1.0, p) * osz;
 		// keep the camera on the +Z side of the action so interior sets stay open
 		const sgn = perp[2] >= 0 ? 1 : -1;
-		pos = [f[0] - dir[0] * back + perp[0] * side * sgn, f[1] + 2.75, f[2] - dir[2] * back + perp[2] * side * sgn + 1.2];
-		look = [b[0], b[1] + 2.35, b[2]];
+		pos = [f[0] - dir[0] * back + perp[0] * side * sgn, f[1] + 2.75 * osz, f[2] - dir[2] * back + perp[2] * side * sgn + 1.2];
+		look = [b[0], b[1] + 2.35 * (cam.lookScale ?? 1), b[2]];
 		fov = 44;
 	} else {
 		const pr = CAMERA_PRESET_TABLE[cam.preset === 'over_the_shoulder' ? 'medium_two' : cam.preset];
+		const sz = cam.size ?? 1;
 		const off: Vec3 = [
-			lerp(pr.from[0], pr.to[0], p) * z,
-			lerp(pr.from[1], pr.to[1], p) * (cam.preset === 'vertigo_top_down' ? z : 1),
-			lerp(pr.from[2], pr.to[2], p) * z,
+			lerp(pr.from[0], pr.to[0], p) * z * sz,
+			lerp(pr.from[1], pr.to[1], p) * (cam.preset === 'vertigo_top_down' ? z : 1) * sz,
+			lerp(pr.from[2], pr.to[2], p) * z * sz,
 		];
 		const o = rotY(off, cam.yaw);
 		pos = [f[0] + o[0], f[1] + o[1], f[2] + o[2]];
-		look = [f[0], f[1] + pr.lookY, f[2]];
+		look = [f[0], f[1] + pr.lookY * sz, f[2]];
 		fov = pr.fov;
 	}
 

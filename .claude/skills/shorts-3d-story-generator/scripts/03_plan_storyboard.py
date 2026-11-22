@@ -31,6 +31,7 @@ HOOK_MAX_SHOT = 1.7
 MAX_SHOT = 2.8
 MIN_SHOT = 0.75
 INDOOR = {"classroom", "museum", "stage", "school_hallway", "bedroom", "underwater"}  # no shared sky
+FACE_ANIMS = {"strike", "cast", "throw", "stance", "punch", "kick", "grab", "lunge", "reach", "point", "block", "duck", "hit", "fly"}
 ENTRANCES = {"enter_left", "enter_right", "drop_in", "sky_drop", "portal_in", "approach", "fall"}
 SPACING = 2.3  # an R6 body incl. arms is ~2.1 wide: side-by-side actors must not clip
 ENV_Z = {"water_tower": 3.7, "school_hallway": 0.6, "bedroom": 1.2}
@@ -75,6 +76,8 @@ class Planner:
         self.cur_env = ""
         # continuity: where each principal actor ended the previous moment (never replay an entrance)
         self.cont: dict[str, dict] = {}
+        self.stage_mem: dict[str, dict] = {}  # the shared stage: who stands where in the current set
+        self.mem_env: str | None = None
         self.replays_dropped: list[str] = []
 
 
@@ -130,6 +133,15 @@ class Planner:
                     pos = list(prev["end"])
                 if anim in ("run", "walk"):
                     anim = "idle"
+            p0 = (prev or {}).get("actor", {}).get("pos")
+            if prev and prev["env"] == env and abs(prev["t"] - bs) < 0.8 and to and not mv and (
+                    math.hypot(to[0] - prev["end"][0], to[2] - prev["end"][2]) < 0.6
+                    or (p0 and math.hypot(pos[0] - p0[0], pos[2] - p0[2]) < 0.6 and math.hypot(prev["end"][0] - p0[0], prev["end"][2] - p0[2]) > 0.6)):
+                # the same walk/run was already completed in the previous moment: stay at the end
+                self.replays_dropped.append(f"{a['id']} walk @ {bs:.2f}s")
+                pos, to = list(prev["end"]), None
+                if anim in ("run", "walk"):
+                    anim = "idle"
             if mv == "enter_left":
                 to, pos, rot = pos, [pos[0] - 7, pos[1], pos[2]], 1.25
             elif mv == "enter_right":
@@ -171,13 +183,20 @@ class Planner:
                      "flip": bool(a.get("flip", n >= 2 and i >= n / 2 and anim in ("hold_hands", "wave", "point", "phone")))}
             at = float(a.get("_at", bs))
             actor["animStart"] = round(at, 3)
+            if "rotY" in a:
+                actor["_rotFixed"] = True  # an authored angle beats automatic facing
             if a.get("_exit"):
                 actor["_exit"] = True
+            if mv in ("exit_left", "exit_right", "flee", "rise", "retreat"):
+                actor["_left"] = True
             if a.get("move") in ("climb_up", "climb_down", "stairs_up"):
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach"):
+            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
+                rot = math.atan2(to[0] - pos[0], to[2] - pos[2])  # walkers face where they are going
+                actor["rotY"] = round(rot, 3)
+            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach", "faceTo"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
             if mv in ("drop_in", "sky_drop"):
@@ -214,16 +233,81 @@ class Planner:
 
         self.stage_interaction(v, out, bs, be)
         self.constrain(env, out)
+        # bodies turn to whoever they fight or face ("faceTo", or lookAt during an attack/defence anim)
+        faced: set = set()
+        rot_fixed = {a["id"] for a in out if a.get("_rotFixed")}
+        for a in out:
+            fixed = a.pop("_rotFixed", False)
+            tid = a.pop("faceTo", None) or (a.get("lookAt") if a["anim"] in FACE_ANIMS and not fixed else None)
+            if tid:
+                faced.add(a["id"])
+            b = next((x for x in out if x["id"] == tid and x is not a), None)
+            if b:
+                q = a.get("to", a["pos"])
+                r_ = b.get("to", b["pos"])
+                if math.hypot(r_[0] - q[0], r_[2] - q[2]) > 0.3:
+                    a["rotY"] = round(math.atan2(r_[0] - q[0], r_[2] - q[2]), 3)
+        for a in out:
+            if a["anim"] not in FACE_ANIMS or a["anim"] in ("point", "reach", "fly"):
+                continue
+            b = next((x for x in out if x["id"] == a.get("lookAt") and x is not a), None)
+            if b is None or b["id"] in faced or b["id"] in rot_fixed or b["anim"] in ("walk", "run", "fall", "lie", "sit"):
+                continue
+            q, r_ = b.get("to", b["pos"]), a.get("to", a["pos"])
+            if math.hypot(r_[0] - q[0], r_[2] - q[2]) > 0.3:
+                b["rotY"] = round(math.atan2(r_[0] - q[0], r_[2] - q[2]), 3)
+                b.setdefault("lookAt", a["id"])
+                faced.add(b["id"])
+        # shared stage: a set keeps its cast. Everyone who was in this set (and has not left) stays where
+        # they last stood, and everyone who will step up later in this set is already standing at their
+        # mark, so a new line is a camera pan to its subject, never people vanishing / popping in.
+        # "linger": false on a beat opts out (an empty, lonely shot).
+        if env != self.mem_env or v.get("_stage_reset"):
+            self.stage_mem, self.mem_env = {}, env
+        mains_ = list(out)
+
+        def blocked(p) -> bool:
+            for a in mains_:
+                q0, q1 = a["pos"], (a.get("path") or {}).get("to") or a.get("to") or a["pos"]
+                dx, dz = q1[0] - q0[0], q1[2] - q0[2]
+                L = dx * dx + dz * dz
+                k = 0.0 if L < 1e-6 else max(0.0, min(1.0, ((p[0] - q0[0]) * dx + (p[2] - q0[2]) * dz) / L))
+                if math.hypot(p[0] - (q0[0] + k * dx), p[2] - (q0[2] + k * dz)) < (1.8 if L < 1e-6 or k in (0.0, 1.0) else 1.2):
+                    return True
+            return False
+
+        if v.get("linger", True):
+            here = {a["id"] for a in out}
+            keep = ("id", "expression", "prop", "flip", "handFx", "scale")
+            for pid, st_ in list(self.stage_mem.items()) + [(f["id"], {"end": f["pos"], "actor": f}) for f in v.get("_future", [])]:
+                if pid in here or blocked(st_["end"]):
+                    continue
+                src = st_["actor"]
+                bg = {k: src[k] for k in keep if k in src}
+                bg.update({"pos": [round(c, 3) for c in st_["end"]], "rotY": src.get("rotY", 0.0), "extra": True, "animStart": round(bs, 3),
+                           "anim": src.get("anim") if src.get("anim") in ("stance", "idle", "sad", "cheer", "float", "sit") else "idle"})
+                bg.setdefault("expression", "neutral")
+                bg.setdefault("prop", "none")
+                bg.setdefault("flip", False)
+                self.ensure_char(pid)
+                out.append(bg)
+                here.add(pid)
+        for a in out:
+            if a.get("_left"):
+                self.stage_mem.pop(a["id"], None)
+            elif not a.get("_crowd"):
+                self.stage_mem[a["id"]] = {"end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]), "actor": dict(a)}
 
         # focus = centroid of the principal actors (mid-path if they move)
+        prin = [a for a in out if not a.get("extra")] or out
         if out:
-            pts = [lerp3(a["pos"], a.get("to", a["pos"]), 0.5) for a in out]
+            pts = [lerp3(a["pos"], a.get("to", a["pos"]), 0.5) for a in prin]
             fx = sum(p[0] for p in pts) / len(pts)
             fy = sum(p[1] for p in pts) / len(pts)
             fz = sum(p[2] for p in pts) / len(pts)
-            if all(a["anim"] == "sit" for a in out):
+            if all(a["anim"] == "sit" for a in prin):
                 fy -= 0.7
-            if all(a["anim"] == "float" for a in out):
+            if all(a["anim"] == "float" for a in prin):
                 fy += 0.85
             focus = [round(fx, 3), round(fy, 3), round(fz, 3)]
         else:
@@ -239,11 +323,12 @@ class Planner:
             back = 0.8 if not main else 2.8
             c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 2.2, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
                  "rotY": round(-0.1 * (j - (k - 1) / 2), 3), "anim": v.get("crowd_anim", "idle"),
-                 "expression": v.get("crowd_expr", "happy"), "prop": "none", "flip": False, "extra": True}
+                 "expression": v.get("crowd_expr", "happy"), "prop": "none", "flip": False, "extra": True, "_crowd": True}
             if tags and self.show_tags:
                 c["tag"] = {"text": str(tags[j % len(tags)] if isinstance(tags, list) else r.randint(120, 9800)), "color": "#7CF9FF", "size": 0.8}
             out.append(c)
-        self.cont = {a["id"]: {"env": env, "t": be, "end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"])}
+        self.cont = {a["id"]: {"env": env, "t": be, "end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]),
+                               "actor": dict(a), "left": bool(a.get("_left"))}
                      for a in out if not a.get("extra")}
         out.extend(self.armies(v, bs, be))
         return out, focus
@@ -285,7 +370,8 @@ class Planner:
         return out
 
     # ------------------------------------------------------------ camera
-    def pick_camera(self, pool: list[str], k: int, n_main: int, n_total: int, act: int) -> str:
+    def pick_camera(self, pool: list[str], k: int, n_main: int, n_total: int, act: int, same_ok: bool = False) -> str:
+        # same_ok: the first shot in a new place may repeat the last preset (it is not a jump cut)
         cands = list(pool[k % len(pool):]) + list(pool[: k % len(pool)]) + C.ACT_CAMERAS[act]
         for c in cands:
             if c == "over_the_shoulder" and n_main < 2:
@@ -294,9 +380,30 @@ class Planner:
                 continue
             if c == "medium_two" and n_total == 0:
                 continue
-            if c != self.prev_cam:
+            if c != self.prev_cam or same_ok:
                 return c
         return "wide_establishing" if self.prev_cam != "wide_establishing" else "side_tracking"
+
+    CAM_TABLE = {"wide_establishing": ((0, 4.6, 17.5), (0, 4.0, 14.5), 3.7), "low_angle_hero": ((1.3, 0.75, 6.9), (0.8, 0.85, 5.9), 3.05),
+                 "medium_two": ((0, 2.95, 10.6), (0, 2.85, 9.2), 2.55), "tight_face": ((0.3, 2.45, 3.9), (0.12, 2.43, 3.25), 2.47),
+                 "vertigo_top_down": ((0, 19, 7.5), (0, 15, 6.2), 0.4), "side_tracking": ((0, 2.75, 11.0), (0, 2.75, 11.0), 2.5)}
+
+    def cam_points(self, cam: dict) -> tuple[list, list]:
+        """Approximate camera position and look point of a shot (mid-move), as CameraRig places them."""
+        f = cam["focus"]
+        if cam["preset"] == "over_the_shoulder" and cam.get("target"):
+            b = cam["target"]
+            dx, dz = b[0] - f[0], b[2] - f[2]
+            n = math.hypot(dx, dz) or 1.0
+            return [f[0] - dx / n * 2.75, f[1] + 2.75, f[2] - dz / n * 2.75 + 1.2], list(b)
+        fr, to, ly = self.CAM_TABLE.get(cam["preset"], self.CAM_TABLE["medium_two"])
+        sz, z = float(cam.get("size") or 1.0), float(cam.get("zoom") or 1.0)
+        ox, oz = (fr[0] + to[0]) / 2 * z * sz, (fr[2] + to[2]) / 2 * z * sz
+        c, s_ = math.cos(cam.get("yaw", 0.0)), math.sin(cam.get("yaw", 0.0))
+        return [f[0] + ox * c + oz * s_, f[1] + (fr[1] + to[1]) / 2 * sz, f[2] - ox * s_ + oz * c], [f[0], f[1] + ly * sz, f[2]]
+
+    def scale_of(self, a: dict) -> float:
+        return float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or self.npcs.get(a["id"]) or {}).get("scale") or 1.0)
 
     def camera_for(self, preset: str, actors: list[dict], n_main: int, focus: list[float], tight_i: int, frac: float,
                    speaker: str | None = None) -> dict:
@@ -306,7 +413,7 @@ class Planner:
         if preset in ("tight_face", "low_angle_hero") and mains:
             a = spk or (mains[tight_i % len(mains)] if preset == "tight_face" else mains[0])
             p = lerp3(a["pos"], a.get("to", a["pos"]), frac)
-            sc = float(a.get("scale") or 1.0)
+            sc = float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or {}).get("scale") or 1.0)
             y = p[1] + (-0.75 if a["anim"] == "sit" else 0.9 if a["anim"] == "float" else 0.0) - (1 - sc) * 2.4
             spread = max(abs(m["pos"][0] - mains[0]["pos"][0]) for m in mains)
             if preset == "tight_face" or len(mains) == 1 or spread > 3.2:  # far apart (standoff): a 9:16 frame holds one hero
@@ -320,8 +427,13 @@ class Planner:
                 cam["preset"] = "vertigo_top_down"
                 cam["zoom"] = 0.5
         elif preset == "over_the_shoulder" and len(mains) >= 2:
-            cam["focus"] = lerp3(mains[1]["pos"], mains[1].get("to", mains[1]["pos"]), frac)
-            cam["target"] = lerp3(mains[0]["pos"], mains[0].get("to", mains[0]["pos"]), frac)
+            sh, tg = mains[1], mains[0]
+            if self.scale_of(sh) > 1.3 * self.scale_of(tg):
+                sh, tg = tg, sh  # never over a giant's shoulder (its back fills the frame): over the small one, looking up
+            cam["focus"] = lerp3(sh["pos"], sh.get("to", sh["pos"]), frac)
+            cam["target"] = lerp3(tg["pos"], tg.get("to", tg["pos"]), frac)
+            if self.scale_of(tg) > 1.2:
+                cam["lookScale"] = round(min(1.7, self.scale_of(tg)), 2)  # chest-up of the giant, the shoulder stays in frame
         elif preset == "medium_two":
             xs = [a["pos"][0] for a in mains] or [0]
             cam["zoom"] = round(max(1.0, (max(xs) - min(xs) + 2.2) / 4.4), 3)
@@ -331,18 +443,140 @@ class Planner:
             cam["zoom"] = 1.6 if self.cur_env == "water_tower" else (1.0 if len(actors) > 2 else 0.8)
         # follow a moving principal actor (runs, exits, climbs) so it never leaves the frame
         movers = [a for a in mains if "to" in a and math.dist(a["pos"], a["to"]) > 0.3]
+        hero = (spk or (mains[tight_i % len(mains)] if preset == "tight_face" else mains[0])) if preset in ("tight_face", "low_angle_hero") and mains else None
+        if hero is not None and hero not in movers:
+            movers = []  # a close shot of someone standing still never chases a runner across the set
         if movers and cam["preset"] != "over_the_shoulder":
             m = spk if spk in movers else movers[0]
             cam["track"] = m["id"]
             if cam["preset"] != "tight_face":
                 mid = lerp3(m["pos"], m["to"], 0.5)
                 cam["focus"] = [mid[0], cam["focus"][1], mid[2]]
+        # giants: back off and rise with the biggest character the shot frames
+        # close shots size to the actor they frame (the one at the focus), never to a giant standing behind
+        close_ = preset in ("tight_face", "low_angle_hero", "over_the_shoulder")
+        framed = [a for a in mains if math.hypot(a["pos"][0] - cam["focus"][0], a["pos"][2] - cam["focus"][2]) < 1.2] if close_ else mains
+        big = max([float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or self.npcs.get(a["id"]) or {}).get("scale") or 1.0)
+                   for a in framed] or [1.0])
+        if big > 1.2:
+            if close_:
+                # close shots scale the whole framing with the giant (distance, height, look point),
+                # so undo the per-scale head lift added above
+                cam["size"] = round(big, 2)
+                if preset != "over_the_shoulder":
+                    cam["focus"] = [cam["focus"][0], round(cam["focus"][1] - (big - 1) * 2.4, 3), cam["focus"][2]]
+            else:
+                cam["size"] = round(big * 0.85, 2)
         return cam
 
     # ------------------------------------------------------------ main pass
+    STAGE_STEPS = [(2.6, 0), (-2.6, 0), (5.2, 0), (-5.2, 0), (2.6, -2.2), (-2.6, -2.2), (0, -2.6), (7.8, 0), (-7.8, 0), (5.2, -2.2), (-5.2, -2.2)]
+
+    def stage_cast(self, sbeats: list) -> tuple[dict, dict, set]:
+        """Shared stage pre-pass over each run of consecutive moments in one set.
+        A moment whose cast is all new (a new subject: "My dad got...", "My sister got...") and would stand
+        on someone still in the set gets the whole group moved to a free mark beside them, so the camera
+        pans to it. Also returns, per moment, the people who step up later in this set and are not moving
+        in from elsewhere: they are already standing at their mark."""
+        shifted: dict[int, list] = {}
+        future: dict[int, list] = {}
+        prev_env, prev_act, prev_actors = None, 0, []
+        runs: list[list] = []
+        alias = {c["id"]: c["same_as"] for c in self.story.get("characters", []) if c.get("same_as")}
+
+        def root(cid: str) -> str:
+            seen = set()
+            while cid in alias and cid not in seen:
+                seen.add(cid)
+                cid = alias[cid]
+            return cid
+        seen_ids: set = set()
+        for bi, sb in enumerate(sbeats):
+            v = sb.get("visual", {})
+            env = v.get("env") or prev_env or C.ACT_DEFAULTS[sb["act"]]["env"]
+            acts = v["actors"] if "actors" in v else (prev_actors if sb["act"] == prev_act and "crowd" not in v else [])
+            # the same person at another age arriving = a time cut: the stage starts over
+            age_cut = any(root(a["id"]) == root(o) and a["id"] != o for a in acts for o in seen_ids)
+            if env != prev_env or not runs or age_cut:
+                runs.append([])
+                seen_ids = set()
+            seen_ids |= {a["id"] for a in acts}
+            runs[-1].append([bi, env, [dict(a) for a in acts], v, "actors" not in v and bool(acts)])
+            prev_env, prev_act, prev_actors = env, sb["act"], acts
+        moving = ENTRANCES | {"drop_in", "sky_drop", "portal_in", "fall", "approach", "climb_up", "climb_down", "stairs_up"}
+        gone = {"exit_left", "exit_right", "flee", "rise", "retreat"}
+        for run in runs:
+            env = run[0][1]
+            (x0, x1, z0, z1), _ = self.set_bounds(env)
+            homes: dict[str, list] = {}
+            first: dict[str, tuple] = {}
+            left: set = set()
+            moved: dict[str, tuple] = {}  # id -> (authored pos, shift): later lines of the same staging follow it
+            last_focus = None
+            for k, (bi, _, acts, v, carried) in enumerate(run):
+                if carried and k:
+                    acts = run[k][2] = [dict(a) for a in run[k - 1][2]]  # a carried cast follows its shift
+                elif any(a["id"] in moved for a in acts):
+                    for a in acts:
+                        o, d = moved.get(a["id"], (None, None))
+                        if o is not None and "pos" in a and math.hypot(a["pos"][0] - o[0], a["pos"][2] - o[2]) < 0.3:
+                            a["pos"] = [round(a["pos"][0] + d[0], 3), a["pos"][1], round(a["pos"][2] + d[1], 3)]
+                            if "to" in a:
+                                a["to"] = [round(a["to"][0] + d[0], 3), a["to"][1], round(a["to"][2] + d[1], 3)]
+                            shifted[bi] = acts
+                ids = {a["id"] for a in acts}
+                others = [p for pid, p in homes.items() if pid not in ids]
+                it = v.get("interaction")
+                fight = isinstance(it, dict) and it.get("type") in C.FIGHTS
+                if acts and others and not fight and v.get("linger", True) and all(a["id"] not in homes for a in acts) \
+                        and all("pos" in a for a in acts):
+                    def clash(d):
+                        return any(math.hypot(a["pos"][0] + d[0] - p[0], a["pos"][2] + d[1] - p[2]) < 1.8 for a in acts for p in others)
+
+                    def inside(d):
+                        return all(x0 <= a["pos"][0] + d[0] <= x1 and z0 <= a["pos"][2] + d[1] <= z1 for a in acts)
+                    if clash((0, 0)):
+                        cx = sum(a["pos"][0] for a in acts) / len(acts)
+                        cz = sum(a["pos"][2] for a in acts) / len(acts)
+                        pv = last_focus or (cx, cz)
+                        free = [d for d in self.STAGE_STEPS if inside(d) and not clash(d)]
+                        d = min(free, key=lambda d: math.hypot(cx + d[0] - pv[0], cz + d[1] - pv[1]) + 0.01 * self.STAGE_STEPS.index(d)) if free else None
+                        if d:
+                            for a in acts:
+                                moved[a["id"]] = (list(a["pos"]), d)
+                                a["pos"] = [round(a["pos"][0] + d[0], 3), a["pos"][1], round(a["pos"][2] + d[1], 3)]
+                                if "to" in a:
+                                    a["to"] = [round(a["to"][0] + d[0], 3), a["to"][1], round(a["to"][2] + d[1], 3)]
+                            shifted[bi] = acts
+                            self.stage_moves.append(f"{'+'.join(sorted(ids))} -> ({d[0]:+.1f}, {d[1]:+.1f}) @ beat {bi + 1}")
+                if acts and all("pos" in a for a in acts):
+                    last_focus = (sum(a["pos"][0] for a in acts) / len(acts), sum(a["pos"][2] for a in acts) / len(acts))
+                for a in acts:
+                    if a.get("move") in gone:
+                        homes.pop(a["id"], None)
+                        left.add(a["id"])
+                        continue
+                    if "pos" in a:
+                        homes[a["id"]] = list(a.get("to") or a["pos"])
+                    if a["id"] not in first and a["id"] not in left and "pos" in a and "to" not in a \
+                            and a.get("move") not in moving and a.get("anim") not in ("walk", "run", "fly", "fall"):
+                        first[a["id"]] = (k, a)
+            for k, (bi, _, acts, v, _c) in enumerate(run):
+                ids = {a["id"] for a in acts}
+                fut = [dict(a) for pid, (k1, a) in first.items() if k1 > k and pid not in ids]
+                for f in fut:  # waiting for their line: calm, not mid-action
+                    f["anim"] = "idle"
+                    f.pop("animTimeline", None)
+                if fut:
+                    future[bi] = fut
+        starts = {run[0][0] for run in runs}
+        return shifted, future, starts
+
     def plan(self) -> dict:
         beats_t = self.ts["beats"]
         sbeats = self.story["beats"]
+        self.stage_moves: list[str] = []
+        stage_shift, stage_future, stage_starts = self.stage_cast(sbeats)
         if len(beats_t) != len(sbeats):
             raise SystemExit("[storyboard] timestamps.json does not match story.json (re-run stage 3)")
         starts = [0.0] + [max(0.0, b["start"] - 0.07) for b in beats_t[1:]]
@@ -356,6 +590,12 @@ class Planner:
             act = sb["act"]
             act_start.setdefault(act, starts[bi])
             v = dict(sb.get("visual", {}))
+            if bi in stage_shift:
+                v["actors"] = stage_shift[bi]
+            if bi in stage_future:
+                v["_future"] = stage_future[bi]
+            if bi in stage_starts:
+                v["_stage_reset"] = True
             base = prev_v if act == prev_act else {}
             # set/lighting/sky carry over until the story changes them (across acts too); the per-act
             # defaults only seed the very first beat, since act meaning differs per story shape
@@ -597,9 +837,33 @@ class Planner:
                         t0, t1 = a["tag"]["from"], a["tag"]["to"]
                         x["tag"] = {**a["tag"], "from": round(t0 + (t1 - t0) * f0, 2), "to": round(t0 + (t1 - t0) * f1, 2)}
                     sub.append(x)
-                preset = self.pick_camera(pool, j, n_main, len(actors), act)
+                same_ok = j == 0 and bool(self.shots) and self.shots[-1]["env"] != env
+                preset = self.pick_camera(pool, j, n_main, len(actors), act, same_ok)
                 speaker = next((u["actor"] for u in ui if u["type"] == "bubble" and u["start"] < s1 and u["end"] > s0), None)
                 cam = self.camera_for(preset, sub, n_main, focus, tight_i, (f0 + f1) / 2, speaker)
+                # authored framing: "camFocus": "<id>" (or a point [x, y, z]) keeps every shot of the beat there,
+                # "camYaw": radians orbits the camera (e.g. 1.4 = side-on profile of a slope or a standoff)
+                cf = next((x for x in sub if x["id"] == v.get("camFocus")), None)
+                if isinstance(v.get("camFocus"), list) and cam["preset"] != "over_the_shoulder":  # a point [x, y, z]
+                    cam["focus"] = [float(c) for c in v["camFocus"]]
+                    cam.pop("track", None)
+                if cf is not None and cam["preset"] != "over_the_shoulder":
+                    q = lerp3(cf["pos"], cf.get("to", cf["pos"]), 0.5)
+                    cam["focus"] = [q[0], cam["focus"][1] if cam["preset"] in ("tight_face", "low_angle_hero") else q[1], q[2]]
+                    if cam.get("track") != cf["id"]:
+                        cam.pop("track", None)
+                if v.get("camYaw") is not None and cam["preset"] != "over_the_shoulder":
+                    cam["yaw"] = float(v["camYaw"])
+                if cam["preset"] != "wide_establishing":
+                    cp, lk = self.cam_points(cam)
+                    dx, dz = lk[0] - cp[0], lk[2] - cp[2]
+                    L = dx * dx + dz * dz
+                    if L > 1e-6:
+                        def in_line(a) -> bool:
+                            p = a["pos"]
+                            k = ((p[0] - cp[0]) * dx + (p[2] - cp[2]) * dz) / L
+                            return -0.1 < k < 0.82 and math.hypot(p[0] - cp[0] - k * dx, p[2] - cp[2] - k * dz) < 1.5
+                        sub = [a for a in sub if not (a.get("extra") and not a.get("_crowd") and in_line(a))]
                 if preset == "tight_face":
                     tight_i += 1
                 self.prev_cam = cam["preset"]
@@ -612,6 +876,7 @@ class Planner:
                     "decor": v.get("decor", "none"),
                     "life": v.get("life", 1.0),
                     "ui": [], "text": sb["text"] if j == 0 else "",
+                    **({"_stage_reset": True} if j == 0 and v.get("_stage_reset") else {}),
                 })
             if last_beat:
                 self.shots[-1]["end"] = round(self.duration, 3)
@@ -1159,6 +1424,9 @@ class Planner:
                 any(a.get("path") and a["path"]["from"][1] > 5 for a in sh["actors"])
             if sh["start"] < HOOK_WINDOW + 0.3:
                 tr = "cut"
+            elif sh.get("_stage_reset") and sh["env"] == pr["env"] and sh["lighting"] == pr["lighting"]:
+                # same place, another time (the same person at another age): never pan across it
+                tr = "dip_white" if self.FLASHBACK.search(text) else "cut"
             elif sh["env"] != pr["env"] or sh["lighting"] != pr["lighting"]:
                 if self.FLASHBACK.search(text):
                     tr = "dip_white"
@@ -1287,6 +1555,9 @@ def main() -> int:
     if planner.replays_dropped:
         print(f"[storyboard] continuity: kept {len(planner.replays_dropped)} repeated entrance(s) from replaying: "
               + "; ".join(planner.replays_dropped[:4]))
+    if planner.stage_moves:
+        print(f"[storyboard] shared stage: {len(planner.stage_moves)} newcomer group(s) given their own mark: "
+              + "; ".join(planner.stage_moves[:4]))
     (wd / "storyboard_summary.md").write_text(summarize(sb), encoding="utf-8")
     shots = sb["shots"]
     lens = [s["end"] - s["start"] for s in shots]

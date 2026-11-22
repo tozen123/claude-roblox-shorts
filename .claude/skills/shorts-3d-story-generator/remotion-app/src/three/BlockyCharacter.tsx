@@ -6,7 +6,7 @@ import {Box, easeInOut, lerp, roundedBox} from './common';
 import {faceAt, faceStyle, faceTexture} from './faces';
 import {HandFx} from './Elemental';
 import {actorPos, appearScale} from './motion';
-import {Car} from './Scenery';
+import {Car, Glow} from './Scenery';
 
 /* ------------------------------------------------------------------ */
 /* Canvas2D tag textures (faces: three/faces.ts, clothes: three/clothing.ts) */
@@ -706,8 +706,38 @@ const EYE_Y = HEAD_CY + 0.02;
 const EYE_X = 0.14;
 /** face-texture pixel row -> head-local height (decal spans HEAD_CY+0.24 .. HEAD_CY-0.26 over 256 px) */
 const rowY = (px: number) => HEAD_CY + 0.24 - (px / 256) * 0.5;
-const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; mouthY: number}> = ({list, hair, accent, mouthY}) => (
+const SMOKE = Array.from({length: 16}, (_, i) => {
+	const r = (n: number) => {
+		const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453;
+		return x - Math.floor(x);
+	};
+	return {a: r(1) * Math.PI * 2, y: r(2), s: 0.14 + r(3) * 0.16, sp: 0.4 + r(4) * 0.6, ph: r(5) * 6};
+});
+/** smoke face: dark wisps hug the edges of the face and rise off the hood; the eye band stays clear */
+const SmokeHead: React.FC<{t: number; eyeY: number}> = ({t, eyeY}) => (
 	<group>
+		{SMOKE.map((p, i) => {
+			const rise = (t * p.sp + p.ph) % 1;
+			const around = p.a + Math.sin(t * 0.8 + p.ph) * 0.3;
+			// keep the front band around the eyes clear: puffs live at the sides, the chin and above
+			const front = Math.cos(around) > 0.55;
+			const y = front ? (p.y < 0.5 ? HEAD_CY - 0.32 + rise * 0.1 : HEAD_CY + HEAD_HALF - 0.05 + rise * 0.6) : HEAD_CY - 0.25 + p.y * 0.7 + rise * 0.5;
+			const rad = HEAD_R + 0.06 + rise * 0.12;
+			return (
+				<mesh key={i} position={[Math.sin(around) * rad, y, Math.cos(around) * rad - 0.02]} scale={p.s * (1 + rise * 0.8)}>
+					<sphereGeometry args={[1, 10, 8]} />
+					<meshStandardMaterial color="#0B0C14" transparent opacity={0.6 * (1 - rise)} roughness={1} depthWrite={false} />
+				</mesh>
+			);
+		})}
+		{[-1, 1].map((sd) => (
+			<Glow key={sd} position={[sd * 0.13, eyeY, HEAD_R + 0.06]} color="#FFE66D" size={0.32 + Math.sin(t * 3 + sd) * 0.03} opacity={0.75} />
+		))}
+	</group>
+);
+const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; mouthY: number; t: number}> = ({list, hair, accent, mouthY, t}) => (
+	<group>
+		{list.includes('smoke') ? <SmokeHead t={t} eyeY={rowY(116)} /> : null}
 		{list.includes('glasses') || list.includes('sunglasses')
 			? [-1, 1].map((sd) => (
 					<group key={sd} position={[sd * EYE_X, EYE_Y, HEAD_R + 0.03]}>
@@ -835,6 +865,19 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 	const flip = actor.flip ? -1 : 1;
 	let armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
 	let armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);
+	// Roblox tool hold: a held weapon is carried with the arm forward and the weapon upright (never
+	// pointed at the camera from a hanging arm); a cheer raises it overhead; the shield arm comes up
+	{
+		const held = (actor.propFrom === undefined || t >= actor.propFrom) && (actor.propUntil === undefined || t < actor.propUntil) ? actor.prop : 'none';
+		if (held === 'sword' || held === 'spear' || held === 'hammer' || held === 'bow') {
+			if (anim === 'cheer') armR = [-2.55, 0.12];
+			else if (['idle', 'talk', 'listen', 'nod', 'sad', 'walk', 'run', 'point', 'laugh', 'wave'].includes(anim)) {
+				const sw = anim === 'walk' || anim === 'run' ? Math.sin(t * (anim === 'run' ? 11 : 7)) * 0.12 : Math.sin(t * 1.3 + ph) * 0.03;
+				armR = [-1.45 + sw, 0.08];
+			}
+		}
+		if (held === 'shield' && !['strike', 'cast', 'throw', 'hit', 'fall', 'roll'].includes(anim)) armL = [-1.25, -0.25];
+	}
 
 	const pos = actorPos(actor, t, p);
 	// hand contact: aim each arm at its target from the shoulder; if the target is closer than the
@@ -974,7 +1017,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 						<meshStandardMaterial map={face} transparent roughness={PLASTIC} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
 					</mesh>
 					<Hair style={character.hairStyle} color={character.hair} shirt={character.shirt} />
-					<HeadAccessories list={acc} hair={character.hair} accent={accent} mouthY={faceStyle(character.face).mouthY} />
+					<HeadAccessories list={acc} hair={character.hair} accent={accent} mouthY={faceStyle(character.face).mouthY} t={t} />
 				</group>
 				{/* arms: 1 x 2 x 1 studs, sleeve over skin (shoulder pivot 0.1 below the top) */}
 				{([
@@ -1020,6 +1063,63 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 									<coneGeometry args={[1.0, 0.45, 8, 1, true]} />
 									<meshStandardMaterial color="#E03A3A" side={2} roughness={0.5} />
 								</mesh>
+							</group>
+						) : null}
+						{i === 1 && prop === 'sword' ? (
+							<group position={[0, -1.05, 0.12]} rotation={[Math.PI / 2 - 0.25, 0, 0]}>
+								<Box size={[0.12, 0.34, 0.12]} color="#5A3A26" position={[0, -0.12, 0]} r={0.03} />
+								<Box size={[0.5, 0.08, 0.12]} color="#E8C25A" position={[0, 0.07, 0]} r={0.03} />
+								<Box size={[0.14, 1.5, 0.05]} color="#FFF3C4" emissive="#FFD34D" emissiveIntensity={1.4} position={[0, 0.85, 0]} r={0.03} />
+								<Glow position={[0, 0.9, 0]} color="#FFD34D" size={1.6} opacity={0.45} />
+							</group>
+						) : null}
+						{i === 1 && prop === 'spear' ? (
+							<group position={[0, -1.05, 0.1]}>
+								<Box size={[0.08, 2.8, 0.08]} color="#8A5A36" position={[0, 0.5, 0]} r={0.02} />
+								<mesh position={[0, 2.05, 0]}>
+									<coneGeometry args={[0.14, 0.5, 4]} />
+									<meshStandardMaterial color="#FFF3C4" emissive="#FFD34D" emissiveIntensity={1.4} />
+								</mesh>
+								<Glow position={[0, 2.0, 0]} color="#FFD34D" size={1.1} opacity={0.5} />
+							</group>
+						) : null}
+						{i === 1 && prop === 'hammer' ? (
+							<group position={[0, -1.05, 0.12]} rotation={[Math.PI / 2 - 0.3, 0, 0]}>
+								<Box size={[0.1, 1.2, 0.1]} color="#6B4A2E" position={[0, 0.35, 0]} r={0.03} />
+								<Box size={[0.62, 0.38, 0.38]} color="#E8C25A" emissive="#FFB000" emissiveIntensity={0.6} position={[0, 1.0, 0]} r={0.06} />
+								<Glow position={[0, 1.0, 0]} color="#FFB000" size={1.4} opacity={0.45} />
+							</group>
+						) : null}
+						{i === 1 && prop === 'bow' ? (
+							<group position={[0, -1.0, 0.12]} rotation={[0, Math.PI / 2, 0]}>
+								<mesh rotation={[0, 0, Math.PI / 2]}>
+									<torusGeometry args={[0.65, 0.04, 8, 24, Math.PI]} />
+									<meshStandardMaterial color="#FFF3C4" emissive="#FFD34D" emissiveIntensity={1.2} />
+								</mesh>
+								<Box size={[0.015, 1.3, 0.015]} color="#FFFFFF" position={[0, 0, 0]} r={0.005} />
+								<Glow position={[0.3, 0, 0]} color="#FFD34D" size={1.4} opacity={0.4} />
+							</group>
+						) : null}
+						{i === 0 && prop === 'shield' ? (
+							<group position={[0, -0.8, 0.32]} rotation={[Math.PI / 2, 0, 0]}>
+								<mesh>
+									<cylinderGeometry args={[0.6, 0.6, 0.08, 24]} />
+									<meshStandardMaterial color="#E8C25A" metalness={0.5} roughness={0.3} />
+								</mesh>
+								<mesh position={[0, 0.05, 0]}>
+									<cylinderGeometry args={[0.25, 0.25, 0.04, 16]} />
+									<meshStandardMaterial color="#FFF3C4" emissive="#FFD34D" emissiveIntensity={1.2} />
+								</mesh>
+							</group>
+						) : null}
+						{i === 1 && prop === 'lantern' ? (
+							<group position={[0, -1.15, 0.12]}>
+								<Box size={[0.04, 0.3, 0.04]} color="#2B2F38" position={[0, 0.05, 0]} r={0.01} />
+								<Box size={[0.36, 0.06, 0.36]} color="#2B2F38" position={[0, -0.12, 0]} r={0.02} />
+								<Box size={[0.3, 0.4, 0.3]} color="#FFE7A3" emissive="#FFC94D" emissiveIntensity={2.2} position={[0, -0.36, 0]} r={0.04} />
+								<Box size={[0.36, 0.06, 0.36]} color="#2B2F38" position={[0, -0.6, 0]} r={0.02} />
+								<Glow position={[0, -0.36, 0]} color="#FFC94D" size={2.6 + Math.sin(t * 6 + index) * 0.15} opacity={0.75} />
+								<pointLight position={[0, -0.36, 0.2]} color="#FFC94D" intensity={6} distance={7} decay={1.6} />
 							</group>
 						) : null}
 						{i === 1 && prop === 'pan' ? (

@@ -91,7 +91,9 @@ export const House: React.FC<{
 	rotY?: number;
 	scale?: number;
 	detail?: boolean;
-}> = ({position, seed, lighting, rotY = 0, scale = 1, detail = true}) => {
+	/** a blackout: every window dark */
+	lightsOff?: boolean;
+}> = ({position, seed, lighting, rotY = 0, scale = 1, detail = true, lightsOff = false}) => {
 	const r = seeded(seed);
 	const w = 4.4 + r() * 1.6;
 	const h = 3.2 + r() * 1.4;
@@ -99,7 +101,7 @@ export const House: React.FC<{
 	const wall = HOUSE_COLORS[Math.floor(r() * HOUSE_COLORS.length)];
 	const roof = ROOF_COLORS[Math.floor(r() * ROOF_COLORS.length)];
 	const lit = isDark(lighting) || lighting === 'golden';
-	const winOn = lit && r() > 0.25;
+	const winOn = lit && r() > 0.25 && !lightsOff;
 	const win = winOn ? '#FFD977' : lighting === 'day' ? '#9ED4F5' : '#3B4A6B';
 	const shutter = ['#4A7BB7', '#3E8E5E', '#B5503B', '#6B5B95'][Math.floor(r() * 4)];
 	return (

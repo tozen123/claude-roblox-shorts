@@ -190,7 +190,7 @@ const Cloud: React.FC<{position: [number, number, number]; scale: number; color:
 
 export type SkyProps = {
 	lighting: Lighting;
-	body: 'sun' | 'moon';
+	body: 'sun' | 'moon' | 'none';
 	emotion: SkyEmotion;
 	/** global time (seconds) */
 	t: number;
@@ -209,7 +209,7 @@ export type SkyProps = {
 export const ReactiveSky: React.FC<SkyProps> = ({lighting, body, emotion, t, localT, camPos, camDir, flash}) => {
 	const P = PALETTES[lighting];
 	const grad = gradientTexture(lighting);
-	const tex = bodyTexture(body, emotion, lighting === 'storm');
+	const tex = bodyTexture(body === 'none' ? 'moon' : body, emotion, lighting === 'storm');
 
 	const clouds = useMemo(() => {
 		const r = seeded(77);
@@ -276,9 +276,11 @@ export const ReactiveSky: React.FC<SkyProps> = ({lighting, body, emotion, t, loc
 					})}
 				</group>
 			) : null}
-			<sprite position={[bodyPos.x, bodyPos.y, bodyPos.z]} scale={[bodyScale, bodyScale, 1]}>
-				<spriteMaterial map={tex} transparent fog={false} depthWrite={false} toneMapped={false} />
-			</sprite>
+			{body === 'none' ? null : (
+				<sprite position={[bodyPos.x, bodyPos.y, bodyPos.z]} scale={[bodyScale, bodyScale, 1]}>
+					<spriteMaterial map={tex} transparent fog={false} depthWrite={false} toneMapped={false} />
+				</sprite>
+			)}
 			{clouds.map((c, i) => {
 				const x = ((c.x + t * c.speed + 90) % 180) - 90;
 				return (
