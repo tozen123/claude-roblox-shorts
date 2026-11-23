@@ -263,6 +263,16 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.headX = -0.12;
 			break;
 		}
+		case 'slide':
+			// seated, legs out in front, leaning back, both arms thrown up (wheee)
+			p.y = -0.75;
+			p.rotX = -0.32;
+			p.legL = -1.78 + s(t * 9 + ph) * 0.06;
+			p.legR = -1.78 - s(t * 9 + ph) * 0.06;
+			p.armL = [-2.7 + s(t * 7 + ph) * 0.18, -0.38];
+			p.armR = [-2.7 - s(t * 7 + ph) * 0.18, 0.38];
+			p.headX = -0.18;
+			break;
 		case 'sit':
 			p.y = -0.75;
 			p.legL = -Math.PI / 2 + s(t * 2.4 + ph) * 0.1;
@@ -1186,6 +1196,27 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 								<mesh position={[0, 0.05, 0]}>
 									<cylinderGeometry args={[0.25, 0.25, 0.04, 16]} />
 									<meshStandardMaterial color="#FFF3C4" emissive="#FFD34D" emissiveIntensity={1.2} />
+								</mesh>
+							</group>
+						) : null}
+						{i === 1 && prop === 'bell' ? (
+							// a brass hand bell: it swings and rings while the arm is up (wave / cheer), hangs still otherwise
+							<group position={[0, -1.12, 0.05]} rotation={[(anim === 'wave' || anim === 'cheer' ? Math.sin(t * 16) * 0.55 : 0) + Math.PI, 0, 0]}>
+								<mesh position={[0, -0.1, 0]}>
+									<cylinderGeometry args={[0.05, 0.06, 0.26, 12]} />
+									<meshStandardMaterial color="#5B3A1E" roughness={0.6} />
+								</mesh>
+								<mesh position={[0, 0.18, 0]} castShadow>
+									<cylinderGeometry args={[0.1, 0.3, 0.38, 20, 1, true]} />
+									<meshStandardMaterial color="#D4A43A" metalness={0.85} roughness={0.25} side={THREE.DoubleSide} />
+								</mesh>
+								<mesh position={[0, 0.0, 0]}>
+									<sphereGeometry args={[0.1, 12, 8]} />
+									<meshStandardMaterial color="#D4A43A" metalness={0.85} roughness={0.25} />
+								</mesh>
+								<mesh position={[Math.sin(t * 16 + 1) * 0.06, 0.36, 0]}>
+									<sphereGeometry args={[0.06, 10, 8]} />
+									<meshStandardMaterial color="#8A6A2A" metalness={0.7} roughness={0.4} />
 								</mesh>
 							</group>
 						) : null}

@@ -160,6 +160,12 @@ export const Short: React.FC<Storyboard> = (sb) => {
 	const reachFor = (a: (typeof shot.actors)[number]): {L?: Vec3; R?: Vec3; w: number; partner?: {pos: Vec3; rotY: number; scale: number}} | undefined => {
 		const r = a.reach;
 		if (!r) return undefined;
+		if (r.at) {
+			// a fixed point (floor-relative): the arm aims at it and stops at full length (a giant's arm resting on the grass)
+			const P0 = r.at as Vec3;
+			const w0 = Math.min(1, Math.max(0, (t - (a.animStart ?? shot.start)) / 0.3));
+			return {L: r.hand === 'R' ? undefined : P0, R: r.hand === 'L' ? undefined : P0, w: r.hand === 'both' ? w0 : 1};
+		}
 		const b = shot.actors.find((x) => x.id === r.to);
 		if (!b) return undefined;
 		const pa = actorPos(a, tw, pw);

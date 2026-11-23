@@ -464,7 +464,7 @@ def expand(story: dict, ts: dict) -> tuple[dict, dict]:
             nt.append(tb)
             continue
         segs = _segments(W, v.get("moments") or [])
-        base = {k: copy.deepcopy(val) for k, val in v.items() if k not in ("moments", "fx", "sfx", "ui")}
+        base = {k: copy.deepcopy(val) for k, val in v.items() if k not in ("moments", "fx", "sfx", "ui", "drama")}
         svs = []
         for j, (a, b, m) in enumerate(segs):
             sv = copy.deepcopy(base)
@@ -496,6 +496,14 @@ def expand(story: dict, ts: dict) -> tuple[dict, dict]:
                         sv[kind].append(item)
                 else:
                     svs[0][kind].append(item)
+        # a beat's dramatic moment belongs to ONE sentence: the one holding its word (else the first)
+        dv = v.get("drama")
+        if dv:
+            tok = dv.get("on") if isinstance(dv, dict) else None
+            k = _find(W, tok) if tok else None
+            j = next((i for i, (a, b, _) in enumerate(segs) if k is not None and a <= k < b), 0)
+            if "drama" not in svs[j]:
+                svs[j]["drama"] = copy.deepcopy(dv)
         for j, ((a, b, m), sv) in enumerate(zip(segs, svs)):
             seg_w = W[a:b]
             text = " ".join(w["text"] for w in seg_w)

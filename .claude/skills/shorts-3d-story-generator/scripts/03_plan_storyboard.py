@@ -65,7 +65,7 @@ class Planner:
         self.words = ts["words"]
         self.duration = float(ts["duration"])
         self.chars = {c["id"]: C.resolve_character(c) for c in story["characters"]}
-        self.sets: dict = story.get("sets", {}) or {}
+        self.sets: dict = {k: C.expand_set(v) for k, v in (story.get("sets", {}) or {}).items()}  # town / wilds macros -> pieces
         self.npcs: dict[str, dict] = {}
         self.shots: list[dict] = []
         self.sfx: list[dict] = []
@@ -169,6 +169,17 @@ class Planner:
                 to, rot = [pos[0] + 9, pos[1], pos[2] - 3], 2.0
             elif mv == "retreat":
                 to, rot = [pos[0], pos[1], pos[2] - 7], math.pi
+            F = float((self.sets.get(env) or {}).get("floor", 0) or 0) if hasattr(self, "sets") else 0.0
+            if F > 0.5 and pos and len(pos) > 1 and pos[1] >= F - 0.5:
+                # actor heights in a raised set (floor F) are measured from that floor; an absolute height
+                # would stand them F up in the air (a boy floating above the wall walk)
+                pos = [pos[0], pos[1] - F, pos[2]]
+                if to and len(to) > 1 and to[1] >= F - 0.5:
+                    to = [to[0], to[1] - F, to[2]]
+                fixes = self.__dict__.setdefault("_floor_fixed", set())
+                if a["id"] not in fixes:
+                    fixes.add(a["id"])
+                    print(f"   [storyboard] floor: {a['id']} in '{env}' had an absolute height; heights there are relative to its floor ({F:g}) -> fixed")
             face = a.get("face")
             if face == "away":
                 rot = math.pi
@@ -195,7 +206,7 @@ class Planner:
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run", "ride", "lunge", "jump") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
+            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run", "ride", "lunge", "jump", "slide") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
                 rot = math.atan2(to[0] - pos[0], to[2] - pos[2])  # walkers face where they are going
                 actor["rotY"] = round(rot, 3)
             for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach", "faceTo"):
@@ -220,8 +231,9 @@ class Planner:
                 actor["_portal"] = round(at, 3)
                 to = None
             elif to:
+                ease = a.get("ease") or ("linear" if anim in ("run", "ride") else "in" if anim == "slide" else "inout")
                 actor["path"] = {"from": [round(p, 3) for p in pos], "to": [round(p, 3) for p in to],
-                                 "start": round(min(at, be - 0.4), 3), "end": round(max(at + 0.5, be), 3), "ease": "inout"}
+                                 "start": round(min(at, be - 0.4), 3), "end": round(max(at + 0.5, be), 3), "ease": ease}
             if to:
                 actor["to"] = [round(p, 3) for p in to]
             if "scale" in a:
@@ -289,7 +301,7 @@ class Planner:
                 src = st_["actor"]
                 bg = {k: src[k] for k in keep if k in src}
                 bg.update({"pos": [round(c, 3) for c in st_["end"]], "rotY": src.get("rotY", 0.0), "extra": True, "animStart": round(bs, 3),
-                           "anim": src.get("anim") if src.get("anim") in ("stance", "idle", "sad", "cheer", "float", "sit") else "idle"})
+                           "anim": src.get("anim") if src.get("anim") in ("stance", "idle", "sad", "cheer", "float", "sit", "lie", "sleep") else "idle"})
                 bg.setdefault("expression", "neutral")
                 bg.setdefault("prop", "none")
                 bg.setdefault("flip", False)
@@ -324,21 +336,60 @@ class Planner:
         tags = v.get("crowd_tags")
         r = random.Random(len(self.shots) * 13 + k)
         crowd_new = []
+        crowd_moved = []
+        (bx0, bx1, bz0, bz1), _ob = self.set_bounds(env)
+
+        def crowd_move(c: dict, j: int) -> None:
+            c.pop("path", None)
+            c.pop("to", None)
+            if c.get("anim") not in ("run", "walk") or v.get("crowd_still"):
+                return
+            rr = random.Random(j * 7 + len(self.shots) * 3)
+            p0 = c["pos"]
+            tgt = v.get("crowd_to")
+            if tgt:
+                dx, dz = tgt[0] + rr.uniform(-2.5, 2.5) - p0[0], tgt[-1] + rr.uniform(-1.5, 1.5) - p0[2]
+            else:
+                dx, dz = math.sin(c.get("rotY", 0.0)), math.cos(c.get("rotY", 0.0))
+            n = math.hypot(dx, dz) or 1.0
+            ux, uz = dx / n, dz / n
+            L = (6.0 if c["anim"] == "run" else 1.5) * max(0.4, be - bs) * rr.uniform(0.85, 1.1)
+            end = [min(max(p0[0] + ux * L, bx0 - 6), bx1 + 6), p0[1], min(max(p0[2] + uz * L, bz0 - 6), bz1 + 6)]
+            c["rotY"] = round(math.atan2(ux, uz), 3)
+            c["path"] = {"from": [round(q, 3) for q in p0], "to": [round(q, 3) for q in end],
+                         "start": round(bs, 3), "end": round(be, 3), "ease": "linear"}
+            c["animStart"] = round(bs - rr.uniform(0, 0.4), 3)
         for j in range(k):
             cid = f"npc{10 + j}"
-            if any(a["id"] == cid for a in out):
-                continue  # already standing in this set (the crowd of an earlier line stays; it is not regenerated)
+            here_c = next((a for a in out if a["id"] == cid), None)
+            cat = v.get("crowd_at")
+            if here_c is not None and cat and math.hypot(here_c["pos"][0] - (cat[0] + (j - (k - 1) / 2) * 2.2), here_c["pos"][2] - cat[-1]) > 6:
+                # the author moved the crowd (a new scene in the same place): it stands where asked
+                here_c["pos"] = [round(cat[0] + (j - (k - 1) / 2) * 2.2, 3), 0.0, round(cat[-1] - (j % 2) * 1.3, 3)]
+                here_c.pop("path", None)
+            if here_c is not None:  # already standing in this set: it stays where it is, but reacts to THIS line
+                if v.get("crowd_anim"):
+                    here_c["anim"] = v["crowd_anim"]
+                if v.get("crowd_expr"):
+                    here_c["expression"] = v["crowd_expr"]
+                here_c.pop("animTimeline", None)
+                here_c.pop("exprTimeline", None)
+                crowd_move(here_c, j)
+                crowd_moved.append(here_c)
+                continue
             self.ensure_char(cid)
             back = 0.8 if not main else 2.8
-            c = {"id": cid, "pos": [round((j - (k - 1) / 2) * 2.2, 3), 0.0, round(z0 - back - (j % 2) * 1.3, 3)],
+            cx_, cz_ = (v["crowd_at"][0], v["crowd_at"][-1]) if v.get("crowd_at") else (0.0, z0 - back)
+            c = {"id": cid, "pos": [round(cx_ + (j - (k - 1) / 2) * 2.2, 3), 0.0, round(cz_ - (j % 2) * 1.3, 3)],
                  "rotY": round(-0.1 * (j - (k - 1) / 2), 3), "anim": v.get("crowd_anim", "idle"),
                  "expression": v.get("crowd_expr", "happy"), "prop": "none", "flip": False, "extra": True, "_crowd": True}
             if tags and self.show_tags:
                 c["tag"] = {"text": str(tags[j % len(tags)] if isinstance(tags, list) else r.randint(120, 9800)), "color": "#7CF9FF", "size": 0.8}
+            crowd_move(c, j)
             out.append(c)
             crowd_new.append(c)
         if v.get("linger", True):
-            remember(crowd_new)
+            remember(crowd_new + crowd_moved)
         self.cont = {a["id"]: {"env": env, "t": be, "end": list((a.get("path") or {}).get("to") or a.get("to") or a["pos"]),
                                "actor": dict(a), "left": bool(a.get("_left"))}
                      for a in out if not a.get("extra")}
@@ -398,7 +449,8 @@ class Planner:
 
     CAM_TABLE = {"wide_establishing": ((0, 4.6, 17.5), (0, 4.0, 14.5), 3.7), "low_angle_hero": ((1.3, 0.75, 6.9), (0.8, 0.85, 5.9), 3.05),
                  "medium_two": ((0, 2.95, 10.6), (0, 2.85, 9.2), 2.55), "tight_face": ((0.3, 2.45, 3.9), (0.12, 2.43, 3.25), 2.47),
-                 "vertigo_top_down": ((0, 19, 7.5), (0, 15, 6.2), 0.4), "side_tracking": ((0, 2.75, 11.0), (0, 2.75, 11.0), 2.5)}
+                 "vertigo_top_down": ((0, 19, 7.5), (0, 15, 6.2), 0.4), "side_tracking": ((0, 2.75, 11.0), (0, 2.75, 11.0), 2.5),
+                 "worms_eye": ((0.7, 0.22, 3.8), (0.4, 0.28, 2.9), 6.2), "birds_eye": ((0, 36, 12), (0, 31, 9), 0.0)}
 
     def cam_points(self, cam: dict) -> tuple[list, list]:
         """Approximate camera position and look point of a shot (mid-move), as CameraRig places them."""
@@ -450,20 +502,34 @@ class Planner:
                     cam["yaw"] = round(0.45 * (1 if a["rotY"] > 0 else -1), 3)  # 3/4 front: never orbit into the opponent
             else:
                 cam["focus"] = [focus[0], round(y, 3), focus[2]]
-            if a["anim"] == "lie":
+            if a["anim"] in ("lie", "sleep") and not (self.chars.get(a["id"]) or {}).get("species"):
+                # a person lying on their back faces the sky: look down on the FACE (the head lies ~2.4 x scale
+                # behind the feet mark, along -facing), close in proportion to their size
                 cam["preset"] = "vertigo_top_down"
                 cam["zoom"] = 0.5
+                hd = 2.3 * sc
+                cam["focus"] = [round(p[0] - math.sin(a["rotY"]) * hd, 3), round(p[1], 3), round(p[2] - math.cos(a["rotY"]) * hd, 3)]  # at their own height (up on a giant)
+                cam["_lying"] = round(sc, 3)
         elif preset == "over_the_shoulder" and len(mains) >= 2:
             sh, tg = mains[1], mains[0]
+            lk = next((m for m in mains if m.get("lookAt") and any(o["id"] == m["lookAt"] for o in mains if o is not m)), None)
+            if lk is not None:  # the shoulder is the one who looks; the target is who they look at
+                sh, tg = lk, next(o for o in mains if o["id"] == lk["lookAt"] and o is not lk)
             if self.scale_of(sh) > 1.3 * self.scale_of(tg):
                 sh, tg = tg, sh  # never over a giant's shoulder (its back fills the frame): over the small one, looking up
             cam["focus"] = lerp3(sh["pos"], sh.get("to", sh["pos"]), frac)
             cam["target"] = lerp3(tg["pos"], tg.get("to", tg["pos"]), frac)
             if self.scale_of(tg) > 1.2:
                 cam["lookScale"] = round(min(1.7, self.scale_of(tg)), 2)  # chest-up of the giant, the shoulder stays in frame
+            if tg.get("anim") in ("lie", "sleep"):
+                # lying: aim at the head on the ground (2.3 x scale behind the feet), at face height
+                st = self.scale_of(tg)
+                q = cam["target"]
+                cam["target"] = [round(q[0] - math.sin(tg.get("rotY", 0.0)) * 2.3 * st, 3), q[1], round(q[2] - math.cos(tg.get("rotY", 0.0)) * 2.3 * st, 3)]
+                cam["lookScale"] = round(0.22 * st, 2)
         elif preset == "medium_two":
-            xs = [a["pos"][0] for a in mains] or [0]
-            cam["zoom"] = round(max(1.0, (max(xs) - min(xs) + 2.2) / 4.4), 3)
+            xs = [a["pos"][0] for a in mains if self.scale_of(a) <= 1.5] or [a["pos"][0] for a in mains] or [0]
+            cam["zoom"] = round(min(3.0, max(1.0, (max(xs) - min(xs) + 2.2) / 4.4)), 3)
         elif preset == "wide_establishing":
             cam["zoom"] = round(min(1.45, 1.0 + 0.06 * max(0, len(actors) - 3)), 3)
         elif preset == "vertigo_top_down":
@@ -481,13 +547,17 @@ class Planner:
                 cam["focus"] = [mid[0], cam["focus"][1], mid[2]]
         # giants: back off and rise with the biggest character the shot frames
         # close shots size to the actor they frame (the one at the focus), never to a giant standing behind
-        close_ = preset in ("tight_face", "low_angle_hero", "over_the_shoulder")
+        close_ = preset in ("tight_face", "low_angle_hero", "over_the_shoulder", "worms_eye")
         framed = [a for a in mains if math.hypot(a["pos"][0] - cam["focus"][0], a["pos"][2] - cam["focus"][2]) < 1.2] if close_ else mains
+        # a lying or sitting giant is far lower than a standing one: the camera backs off for its real height
         big = max([float(a.get("scale") or 1.0) * float((self.chars.get(a["id"]) or self.npcs.get(a["id"]) or {}).get("scale") or 1.0)
+                   * (0.35 if a["anim"] in ("lie", "sleep") else 0.7 if a["anim"] == "sit" else 1.0)
                    for a in framed] or [1.0])
         if big > 1.2 or big < 0.8:  # giants: back off and rise; small subjects (pets, babies): come down and closer
             big = max(0.4, big)
-            if close_:
+            if cam.get("_lying"):
+                cam["size"] = round(max(1.0, cam["_lying"] * 0.45), 2)  # top-down on a lying giant's face: near, not from orbit
+            elif close_:
                 # close shots scale the whole framing with the giant (distance, height, look point),
                 # so undo the per-scale head lift added above
                 cam["size"] = round(big, 2)
@@ -597,14 +667,15 @@ class Planner:
                     if "pos" in a:
                         homes[a["id"]] = list(a.get("to") or a["pos"])
                     if a["id"] not in seen and a["id"] not in left and "pos" in a and "to" not in a \
-                            and a.get("move") not in moving and a.get("anim") not in ("walk", "run", "fly", "fall", "lunge", "jump"):
+                            and a.get("move") not in moving and a.get("anim") not in ("walk", "run", "fly", "fall", "lunge", "jump", "slide"):
                         first[a["id"]] = (k, a)  # only someone whose FIRST appearance here is standing still waits for it
                     seen.add(a["id"])
             for k, (bi, _, acts, v, _c) in enumerate(run):
                 ids = {a["id"] for a in acts}
                 fut = [dict(a) for pid, (k1, a) in first.items() if k1 > k and pid not in ids]
-                for f in fut:  # waiting for their line: calm, not mid-action
-                    f["anim"] = "idle"
+                for f in fut:  # waiting for their line: calm, not mid-action (but someone lying / sitting stays down)
+                    if f.get("anim") not in ("lie", "sleep", "sit"):
+                        f["anim"] = "idle"
                     f.pop("animTimeline", None)
                 if fut:
                     future[bi] = fut
@@ -624,10 +695,11 @@ class Planner:
         # set pieces that break on a word of the narration (a bridge giving way on "Crack!")
         for spec in self.sets.values():
             for e in spec.get("elements", []):
-                if e.get("breakOn") and "breakAt" not in e:
-                    tb = self.word_time(e["breakOn"])
-                    if tb is not None:
-                        e["breakAt"] = round(tb, 3)
+                for key, out_k in (("breakOn", "breakAt"), ("swingOn", "swingAt"), ("closeOn", "closeAt")):
+                    if e.get(key) and out_k not in e:
+                        tb = self.word_time(e[key])
+                        if tb is not None:
+                            e[out_k] = round(tb, 3)
         beats_t = self.ts["beats"]
         sbeats = self.story["beats"]
         self.stage_moves: list[str] = []
@@ -905,13 +977,38 @@ class Planner:
                 if isinstance(v.get("camFocus"), list) and cam["preset"] != "over_the_shoulder":  # a point [x, y, z]
                     cam["focus"] = [float(c) for c in v["camFocus"]]
                     cam.pop("track", None)
+                if cf is not None and cam["preset"] in ("tight_face", "low_angle_hero", "vertigo_top_down") and cf.get("anim") in ("lie", "sleep") \
+                        and not (self.chars.get(cf["id"]) or {}).get("species"):
+                    sc_ = self.scale_of(cf)
+                    hd = 2.3 * sc_
+                    q = cf["pos"]
+                    cam["preset"] = "vertigo_top_down"
+                    cam["zoom"] = 0.5
+                    cam["focus"] = [round(q[0] - math.sin(cf["rotY"]) * hd, 3), round(q[1], 3), round(q[2] - math.cos(cf["rotY"]) * hd, 3)]
+                    cam["size"] = round(max(1.0, sc_ * 0.45), 2)
+                    cam.pop("track", None)
+                    cf = None
                 if cf is not None and cam["preset"] != "over_the_shoulder":
                     q = lerp3(cf["pos"], cf.get("to", cf["pos"]), 0.5)
-                    cam["focus"] = [q[0], cam["focus"][1] if cam["preset"] in ("tight_face", "low_angle_hero") else q[1], q[2]]
+                    if cam["preset"] in ("tight_face", "low_angle_hero"):
+                        # framing height of THIS actor (the auto hero may have been someone else, e.g. a giant)
+                        sc_ = self.scale_of(cf)
+                        pet_ = bool((self.chars.get(cf["id"]) or {}).get("species"))
+                        fy = q[1] + (0.0 if pet_ else -0.75 if cf["anim"] == "sit" else 0.9 if cf["anim"] == "float" else 0.0) - (1 - sc_) * 2.4
+                    else:
+                        fy = q[1]
+                    cam["focus"] = [q[0], round(fy, 3), q[2]]
                     if cam.get("track") != cf["id"]:
                         cam.pop("track", None)
                 if v.get("camYaw") is not None and cam["preset"] != "over_the_shoulder":
                     cam["yaw"] = float(v["camYaw"])
+                if v.get("camSize") is not None:  # authored framing scale (1 = person-sized; giants larger)
+                    cam["size"] = float(v["camSize"])
+                    if v.get("camZoom") is None and cam["preset"] in ("medium_two", "wide_establishing", "side_tracking"):
+                        cam["zoom"] = 1.0  # the author sized it: no automatic fit on top
+                if v.get("camZoom") is not None:
+                    cam["zoom"] = float(v["camZoom"])
+                cam.pop("_lying", None)
                 if cam["preset"] != "wide_establishing":
                     cp, lk = self.cam_points(cam)
                     dx, dz = lk[0] - cp[0], lk[2] - cp[2]

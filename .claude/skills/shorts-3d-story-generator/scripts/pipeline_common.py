@@ -169,8 +169,183 @@ def validate_expression(name: str, d: dict) -> list[str]:
 
 SET_KINDS = ("box cylinder cone sphere group house house_row tree_row lamp_row fence tree forest bush lamp bench "
              "wall road path water pond river pool water_tower bridge platform building car stall balloons bunting "
-             "campfire tent rock mountain playground statue flag string_lights glow light grass sign").split()
+             "campfire tent rock mountain playground statue flag string_lights glow light grass sign town wilds").split()
 SET_GROUNDS = ("grass", "sand", "stone", "wood", "snow", "asphalt", "tiles", "dirt", "water")
+
+
+def _clear_ok(x: float, z: float, r: float, clear: list) -> bool:
+    return not any(x0 - r <= x <= x1 + r and z0 - r <= z <= z1 + r for x0, z0, x1, z1 in clear)
+
+
+def _town(e: dict, clear: list) -> list[dict]:
+    """A lived-in town block: cobbled ground, rows of houses along streets, taller buildings, market stalls,
+    lamps, bunting, trees, and (tall: true) landmarks that rise above a town wall (towers, a bell tower, a spire)."""
+    import random as _r
+    rnd = _r.Random(int(e.get("seed", 7)))
+    cx, cz = e["at"][0], e["at"][-1]
+    w, d = (e.get("size") or [60, 40])[0], (e.get("size") or [60, 40])[-1]
+    x0, x1, z0, z1 = cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2
+    out: list[dict] = []
+    if e.get("plate", True):
+        out.append({"kind": "box", "at": [cx, 0.0, cz], "size": [w, 0.06, d], "color": e.get("color", "#B3A994"), "texture": "cobble", "walkable": True})
+    rows = max(1, int(d // 13))
+    for k in range(rows):
+        z = z0 + (k + 0.5) * d / rows
+        face = 0.0 if k % 2 == 0 else 3.1416
+        if k % 3 == 2:  # a row of taller townhouses / shops
+            x = x0 + 5
+            while x < x1 - 5:
+                h = rnd.uniform(9, 16)
+                if _clear_ok(x, z, 5, clear):
+                    out.append({"kind": "building", "at": [round(x, 1), round(z, 1)], "size": [8, round(h, 1), 7],
+                                "color": rnd.choice(["#B9876A", "#9C6B54", "#C9B48E", "#8E9AA6", "#A8745A"]),
+                                "color2": rnd.choice(["#E84855", "#3FA8D8", "#F2C14E"])})
+                x += rnd.uniform(9.5, 12)
+        else:
+            n = max(2, int((w - 8) // 9))
+            for j in range(n):
+                x = x0 + 4 + (j + 0.5) * (w - 8) / n
+                if _clear_ok(x, z, 4.5, clear):
+                    out.append({"kind": "house", "at": [round(x + rnd.uniform(-0.8, 0.8), 1), round(z, 1)], "rot": face})
+        if k < rows - 1:  # the street between this row and the next: lamps and a few trees
+            zs = z + d / rows / 2
+            for j in range(max(1, int(w // 18))):
+                x = x0 + 6 + j * 18 + rnd.uniform(-2, 2)
+                if x < x1 - 4 and _clear_ok(x, zs, 1.5, clear):
+                    out.append({"kind": "lamp", "at": [round(x, 1), round(zs, 1)]} if j % 2 == 0 else {"kind": "tree", "at": [round(x, 1), round(zs, 1)], "scale": 0.9})
+    # a market corner: stalls under bunting
+    mx, mz = cx + rnd.uniform(-w / 4, w / 4), cz + rnd.uniform(-d / 4, d / 4)
+    if w > 30 and _clear_ok(mx, mz, 6, clear):
+        for j in range(3):
+            out.append({"kind": "stall", "at": [round(mx - 5 + j * 5, 1), round(mz, 1)], "rot": 0, "color": rnd.choice(["#EF476F", "#3FA8D8", "#F2C14E"])})
+        out.append({"kind": "bunting", "at": [round(mx - 8, 1), round(mz - 2, 1)], "to": [round(mx + 8, 1), round(mz - 2, 1)]})
+    if e.get("tall", True):  # landmarks that show over the wall
+        n = int(e.get("landmarks", 3))
+        for j in range(n):
+            x = x0 + (j + 0.5) * w / n + rnd.uniform(-4, 4)
+            z = rnd.uniform(z0 + 4, z1 - 4)
+            if not _clear_ok(x, z, 5, clear):
+                continue
+            kind = j % 3
+            if kind == 0:  # round tower
+                h = round(rnd.uniform(26, 36), 1)
+                out.append({"kind": "group", "at": [round(x, 1), round(z, 1)], "parts": [
+                    {"kind": "cylinder", "at": [0, 0, 0], "radius": 3.2, "height": h, "color": "#A99E89", "texture": "stone"},
+                    {"kind": "cone", "at": [0, h, 0], "radius": 3.9, "height": 6.0, "color": "#7A3B2E"}]})
+            elif kind == 1:  # bell tower
+                h = round(rnd.uniform(28, 34), 1)
+                out.append({"kind": "group", "at": [round(x, 1), round(z, 1)], "parts": [
+                    {"kind": "box", "at": [0, 0, 0], "size": [5, h, 5], "color": "#C2B59B", "texture": "stone"},
+                    {"kind": "box", "at": [0, h, 0], "size": [5.8, 0.5, 5.8], "color": "#6B4A2E", "texture": "planks"},
+                    {"kind": "cone", "at": [0, round(h + 0.5, 1), 0], "radius": 4.2, "height": 5.0, "color": "#5E2F25"}]})
+            else:  # church with a spire
+                out.append({"kind": "group", "at": [round(x, 1), round(z, 1)], "parts": [
+                    {"kind": "box", "at": [0, 0, 0], "size": [9, 11, 14], "color": "#D9CFBF", "texture": "plaster"},
+                    {"kind": "box", "at": [0, 0, -5], "size": [4.5, 26, 4.5], "color": "#D9CFBF", "texture": "plaster"},
+                    {"kind": "cone", "at": [0, 26, -5], "radius": 3.0, "height": 10, "color": "#4A5A6A"}]})
+    return out
+
+
+def _wilds(e: dict, clear: list) -> list[dict]:
+    """Open nature: grass ground, rolling hills, forest clumps, single trees, rocks, flowering bushes, grass
+    tufts, and (mountains: true) a far line of mountains beyond the far edge ("far": "-z" | "+z" | "-x" | "+x")."""
+    import random as _r
+    rnd = _r.Random(int(e.get("seed", 11)))
+    cx, cz = e["at"][0], e["at"][-1]
+    w, d = (e.get("size") or [120, 80])[0], (e.get("size") or [120, 80])[-1]
+    x0, z0 = cx - w / 2, cz - d / 2
+    dens = float(e.get("density", 1.0))
+    out: list[dict] = []
+    if e.get("plate", True):
+        out.append({"kind": "box", "at": [cx, 0.0, cz], "size": [w, 0.05, d], "color": e.get("color", "#6FAF5A"), "texture": "grass", "walkable": True})
+
+    def spot(r):
+        for _ in range(12):
+            x, z = x0 + rnd.random() * w, z0 + rnd.random() * d
+            if _clear_ok(x, z, r, clear):
+                return round(x, 1), round(z, 1)
+        return None
+
+    for _ in range(int(e.get("hills", 3))):
+        q = spot(12)
+        if q:
+            hw, hh = rnd.uniform(28, 55), rnd.uniform(10, 20)
+            out.append({"kind": "sphere", "at": [q[0], round(-hh * 0.9, 1), q[1]], "size": [round(hw, 1), round(hh * 1.8, 1), round(hw * 0.8, 1)],
+                        "color": rnd.choice(["#6DAA55", "#5E9A4E", "#78B35C"]), "texture": "grass", "walkable": True})
+    for _ in range(max(1, int(w * d / 2400 * dens))):
+        q = spot(10)
+        if q:
+            out.append({"kind": "forest", "at": list(q), "count": rnd.randint(9, 16), "radius": round(rnd.uniform(7, 11), 1)})
+    for _ in range(int(w * d / 260 * dens)):
+        q = spot(2.5)
+        if q:
+            out.append({"kind": "tree", "at": list(q), "scale": round(rnd.uniform(0.9, 1.7), 2)})
+    for _ in range(int(w * d / 700 * dens)):
+        q = spot(2)
+        if q:
+            out.append({"kind": "rock", "at": [q[0], 0, q[1]], "scale": round(rnd.uniform(0.8, 1.8), 2)})
+    for _ in range(int(w * d / 380 * dens)):
+        q = spot(1.5)
+        if q:
+            out.append({"kind": "bush", "at": list(q), "color": rnd.choice(["#4E9A3C", "#5AA845", "#E86A92", "#F2C14E", "#9B6BD6"])})
+    for _ in range(int(w * d / 300 * dens)):
+        q = spot(1)
+        if q:
+            out.append({"kind": "grass", "at": list(q)})
+    if e.get("mountains", True):
+        far = e.get("far", "-z")
+        n = int(e.get("mountain_count", 5))
+        for j in range(n):
+            u = (j + 0.5) / n
+            dist = rnd.uniform(70, 130)
+            if far in ("-z", "+z"):
+                x = cx - w * 0.9 + u * w * 1.8
+                z = (z0 - dist) if far == "-z" else (z0 + d + dist)
+            else:
+                z = cz - d * 0.9 + u * d * 1.8
+                x = (x0 - dist) if far == "-x" else (x0 + w + dist)
+            out.append({"kind": "mountain", "at": [round(x, 1), round(z, 1)], "height": round(rnd.uniform(55, 95), 1), "radius": round(rnd.uniform(45, 70), 1)})
+    return out
+
+
+def expand_set(spec: dict) -> dict:
+    """Expand the scene kit's macro pieces ("town", "wilds") into ordinary elements. The actors' stage
+    (bounds, plus any "clear": [[x0, z0, x1, z1], ...] on the macro) is kept free."""
+    els = spec.get("elements") or []
+    if not any(e.get("kind") in ("town", "wilds") for e in els):
+        return spec
+    b = spec.get("bounds") or {}
+    base_clear = [[b["x"][0] - 3, b["z"][0] - 3, b["x"][1] + 3, b["z"][1] + 3]] if b.get("x") and b.get("z") else []
+    out = []
+    for e in els:
+        if e.get("kind") in ("town", "wilds"):
+            clear = (base_clear if e.get("keep_stage", True) else []) + [list(c) for c in (e.get("clear") or [])]
+            out += (_town if e["kind"] == "town" else _wilds)(e, clear)
+        else:
+            out.append(e)
+    return dict(spec, elements=out)
+
+
+def backdrop_gaps(spec: dict) -> list[str]:
+    """Sides (+x, -x, +z, -z) of a custom set with nothing tall in the distance (no mountain, forest, hills,
+    town, building, wall within 400 beyond 40 from the stage): a camera looking that way sees an empty space."""
+    sp = expand_set(spec)
+    st = sp.get("stage") or [0, 0]
+    tall = ("mountain", "forest", "town", "building", "house", "house_row", "wall", "tree_row", "group", "sphere", "cylinder", "water_tower", "tree")
+    seen = {"+x": False, "-x": False, "+z": False, "-z": False}
+    for e in sp.get("elements") or []:
+        if e.get("kind") not in tall:
+            continue
+        at = e.get("at") or [0, 0]
+        x, z = at[0], at[-1]
+        if e.get("kind") == "sphere" and (e.get("size") or [0, 0])[1] < 8:
+            continue
+        dx, dz = x - st[0], z - st[-1]
+        if abs(dx) >= abs(dz) and abs(dx) > 40:
+            seen["+x" if dx > 0 else "-x"] = True
+        if abs(dz) >= abs(dx) * 0.5 and abs(dz) > 40:
+            seen["+z" if dz > 0 else "-z"] = True
+    return [k for k, v in seen.items() if not v]
 
 
 def validate_set(name: str, spec: dict, envs) -> list[str]:
@@ -208,19 +383,19 @@ ENVIRONMENTS = ["town_square", "suburban_street", "water_tower", "school_hallway
                 "classroom", "beach", "underwater", "forest", "cliff", "museum", "frozen_lake", "rooftop", "stage"]
 DECOR = ["none", "halloween", "winter", "party", "spooky"]
 LIGHTINGS = ["day", "golden", "night", "storm"]
-CAMERAS = ["wide_establishing", "low_angle_hero", "over_the_shoulder", "tight_face", "vertigo_top_down", "side_tracking", "medium_two"]
+CAMERAS = ["wide_establishing", "low_angle_hero", "over_the_shoulder", "tight_face", "vertigo_top_down", "side_tracking", "medium_two", "worms_eye", "birds_eye"]
 EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry", "worried", "determined", "scared", "smug",
                "laughing", "love", "confused", "sleepy", "embarrassed", "furious", "surprised"]  # = assets/faces.json
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 FIGHTS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sidestep", "charge", "standoff")
 ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
          "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen", "stance", "strike", "duck", "lunge",
-         "wag", "bark", "cower", "scratch", "guard", "sleep", "jump", "ride"]
+         "wag", "bark", "cower", "scratch", "guard", "sleep", "jump", "ride", "slide"]
 PET_ANIMS = ["wag", "bark", "cower", "scratch", "guard", "sleep", "jump"]  # pets (Pet.tsx); people ride bikes
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
       "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles", "splash", "debris", "rays"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "none"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "bell", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",

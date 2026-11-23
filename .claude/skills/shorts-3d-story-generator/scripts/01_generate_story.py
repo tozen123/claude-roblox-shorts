@@ -199,6 +199,11 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
         if nm in C.ENVIRONMENTS:
             errors.append(f"custom set {nm!r} shadows a built-in environment — give it its own name")
         errors.extend(C.validate_set(nm, spec, C.ENVIRONMENTS))
+        if not spec.get("interior"):
+            gaps = C.backdrop_gaps(spec)
+            if gaps:
+                warns.append(f"set {nm}: nothing in the distance on side(s) {', '.join(gaps)} — a camera looking that way shows empty space; "
+                             f"add a far \"wilds\" (hills, forest, mountains) or \"town\" there")
     envs_ok = tuple(C.ENVIRONMENTS) + tuple(sets)
     first = beats[0]["text"].strip().lower()
     if arch == "pov_chaos":
@@ -268,6 +273,10 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
     wpm, n_runs = learnings.effective_wpm()
     est = total / wpm * 60
     lo_s, hi_s = A["seconds"]
+    if story.get("target_seconds") and story.get("length_requested"):
+        # the user asked for a length: that wins over the shape's usual range (the shape is compressed to fit)
+        tgt = float(story["target_seconds"])
+        lo_s, hi_s = round(tgt * 0.88), round(tgt * 1.12)
     if not (lo_s * 0.9 <= est <= hi_s * 1.1):
         errors.append(f"estimated runtime {est:.0f}s is outside {lo_s}-{hi_s}s for {arch} ({total} words at {wpm:.0f} WPM learned for this voice; "
                       f"aim for {int(wpm * lo_s / 60)}-{int(wpm * hi_s / 60)} words)")
@@ -313,7 +322,7 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
 CALM_ANIMS = {"idle", "talk", "listen", "nod", "sit", "sad", "wave", "cheer", "laugh", "point"}
 
 
-def richness(v: dict, sets: dict) -> tuple[int, list[str]]:
+def richness(v: dict, sets: dict, env: str | None = None) -> tuple[int, list[str]]:
     """How much is HAPPENING in a beat's staging: actions and movement, effects, props in play, an
     interaction, per-sentence moments (choreography), a breaking set piece. A dramatic moment needs >= 4."""
     got, notes = 0, []
@@ -329,7 +338,11 @@ def richness(v: dict, sets: dict) -> tuple[int, list[str]]:
             got += 2
             notes.append("interaction")
     got += min(2, len(v.get("moments") or []))
-    env = v.get("env")
+    for src in [v] + list(v.get("moments") or []):
+        if int(src.get("crowd", 0) or 0) > 0:  # a crowd in the moment: it moves / reacts
+            got += 2 if src.get("crowd_anim", "idle") not in CALM_ANIMS else 1
+            notes.append("crowd")
+    env = v.get("env") or env
     if env and any(e.get("breakOn") for e in (sets.get(env) or {}).get("elements", [])):
         got += 2
         notes.append("breaking set piece")
@@ -340,8 +353,10 @@ def drama_plan(beats: list[dict], sets: dict | None = None) -> list[dict]:
     """The dramatic moments the planner will stage: authored ("drama" on a beat or moment) + the lines the
     script itself makes dramatic (impact words, losses, reveals, shocks). Beat numbers are 1-based."""
     out = []
+    env = None
     for i, b in enumerate(beats, 1):
         v = b.get("visual") or {}
+        env = v.get("env") or env
         for src in [v] + list(v.get("moments") or []):
             d = src.get("drama")
             if d:
@@ -351,7 +366,7 @@ def drama_plan(beats: list[dict], sets: dict | None = None) -> list[dict]:
             out.append({"beat": i, "kind": kind, "how": f"inferred ({trig})", "text": b["text"][:60]})
         for o in out:
             if o["beat"] == i and "rich" not in o:
-                o["rich"] = richness(v, sets or {})[0]
+                o["rich"] = richness(v, sets or {}, env)[0]
     if not any(o["beat"] <= 2 for o in out) and beats:
         out.insert(0, {"beat": 1, "kind": "shock", "how": "fallback", "text": "(the planner crash-zooms the hook's 2nd shot)"})
     return out

@@ -131,6 +131,15 @@ def main() -> int:
             if code != 0 and stage != "qa":
                 learnings.record(wd, fixes)
                 return 1
+            if stage == "storyboard":
+                # camera sanity check (no render): cameras inside bodies / walls, subjects off-frame or hidden
+                pr = subprocess.run([sys.executable, str(HERE / "shot_probe.py"), "--workdir", str(wd)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                lines = [x for x in pr.stdout.splitlines() if x.strip()]
+                (logs / "4_shot_probe.log").write_text(pr.stdout, encoding="utf-8")
+                if lines:
+                    print("   " + lines[-1] + (f" (see {logs / '4_shot_probe.log'}; fix camFocus / camYaw / camSize)" if len(lines) > 1 else ""))
+                    for x in lines[:-1][:6]:
+                        print("     " + x[:220])
         if a.preview:
             return 0
         bad = failed_checks(wd)

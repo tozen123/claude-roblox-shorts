@@ -1,5 +1,6 @@
 import React, {useMemo} from 'react';
 import type {Lighting} from '../types/storyboard';
+import {surfaceTexture} from './surfaces';
 import {seeded} from '../types/storyboard';
 import {Box, PALETTES} from './common';
 import {Fire} from './Elemental';
@@ -41,6 +42,19 @@ export type SetElement = {
 	 * gives way: pieces go one after another, drop to the water line, tilt and drift off with the current (+x) */
 	breakOn?: string;
 	breakAt?: number;
+	/** 'drift' (default: drop to the water line and float off) or 'sink' (slide down and sink into the ground — earth sliding off a waking giant) */
+	breakMode?: 'drift' | 'sink';
+	/** gates / doors: swing open on a word ("swingOn", resolved to swingAt) by `swing` radians about the `hinge` edge; slam shut on "closeOn" */
+	swingOn?: string;
+	swingAt?: number;
+	closeOn?: string;
+	closeAt?: number;
+	swing?: number;
+	hinge?: 'left' | 'right';
+	/** seconds the close takes (default 0.22: a slam); a long close creaks shut and lands on its last frame */
+	closeTime?: number;
+	/** [x, z] pivot shared by every part of one gate leaf (planks + studs + bars swing together); default: this piece's own hinge edge */
+	hingeAt?: [number, number];
 };
 export type SetSpec = {
 	base?: string;
@@ -70,7 +84,8 @@ const Prim: React.FC<{e: SetElement}> = ({e}) => {
 	const s = e.size ?? (e.kind === 'box' ? [1, e.height ?? 1, 1] : [rr * 2, e.kind === 'sphere' ? rr * 2 : (e.height ?? 1), rr * 2]);
 	const p = xz(e.at);
 	const col = e.color ?? '#CCCCCC';
-	const mat = <meshStandardMaterial color={col} roughness={0.6} emissive={e.lit ? col : '#000000'} emissiveIntensity={e.lit ? 0.8 : 0} />;
+	const tex = e.texture && e.kind !== 'box' ? surfaceTexture(e.texture, col, 3, 2) : null;
+	const mat = <meshStandardMaterial color={tex ? '#FFFFFF' : col} map={tex ?? undefined} roughness={0.6} emissive={e.lit ? col : '#000000'} emissiveIntensity={e.lit ? 0.8 : 0} />;
 	const rot: [number, number, number] = [0, e.rot ?? 0, 0];
 	if (e.kind === 'box') return <Box size={[s[0], s[1], s[2]]} color={col} position={[p[0], p[1] + s[1] / 2, p[2]]} rotation={rot} r={Math.min(0.15, Math.min(...s) * 0.1)} emissive={e.lit ? col : undefined} emissiveIntensity={e.lit ? 0.8 : 0} texture={e.texture} />;
 	if (e.kind === 'cylinder')
@@ -314,13 +329,39 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			);
 		case 'rock':
 			return <Box size={[1.6 * sc, 1.2 * sc, 1.4 * sc]} color={e.color ?? '#8B8F98'} position={[p[0], 0.6 * sc, p[2]]} rotation={[0, rot, 0]} r={0.4 * sc} />;
-		case 'mountain':
+		case 'mountain': {
+			// a real mountain: rocky main peak + a side ridge, a grassy skirt (color2), a snow cap on tall peaks
+			const h = e.height ?? 30;
+			const r = e.radius ?? 25;
+			const rock = e.color ?? '#7C8494';
+			const skirt = e.color2 ?? '#5E9A4E';
+			const snow = h >= 34;
+			const rt = surfaceTexture('stone', rock, 4, 3);
+			const gt = surfaceTexture('grass', skirt, 6, 2);
+			const sk = (seed % 7) / 7;
 			return (
-				<mesh position={[p[0], (e.height ?? 30) / 2 - 2, p[2]]}>
-					<coneGeometry args={[e.radius ?? 25, e.height ?? 30, 7]} />
-					<meshStandardMaterial color={e.color ?? '#7C8494'} flatShading />
-				</mesh>
+				<group position={[p[0], -2, p[2]]} rotation={[0, sk * 3, 0]}>
+					<mesh position={[0, h / 2, 0]}>
+						<coneGeometry args={[r, h, 9]} />
+						<meshStandardMaterial color={rt ? '#FFFFFF' : rock} map={rt ?? undefined} flatShading roughness={0.95} />
+					</mesh>
+					<mesh position={[r * 0.45, h * 0.33, r * 0.2]}>
+						<coneGeometry args={[r * 0.62, h * 0.66, 8]} />
+						<meshStandardMaterial color={rt ? '#E8E8E8' : rock} map={rt ?? undefined} flatShading roughness={0.95} />
+					</mesh>
+					<mesh position={[0, h * 0.12, 0]}>
+						<coneGeometry args={[r * 1.18, h * 0.24, 12]} />
+						<meshStandardMaterial color={gt ? '#FFFFFF' : skirt} map={gt ?? undefined} flatShading roughness={1} />
+					</mesh>
+					{snow ? (
+						<mesh position={[0, h * 0.86, 0]}>
+							<coneGeometry args={[r * 0.3, h * 0.28, 9]} />
+							<meshStandardMaterial color="#F4F8FC" flatShading roughness={0.7} />
+						</mesh>
+					) : null}
+				</group>
 			);
+		}
 		case 'playground':
 			return (
 				<group position={p} rotation={[0, rot, 0]}>
@@ -385,6 +426,31 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 			{!spec.base && spec.backdrop !== false && !spec.interior ? <Backdrop lighting={lighting} seed={7} /> : null}
 			{!spec.base && spec.grass && (spec.ground?.type ?? 'grass') === 'grass' ? <GrassField lighting={lighting} seed={5} count={300} x={[-35, 35]} z={[-35, 20]} /> : null}
 			{els.map((e, i) => {
+				if (e.swingAt !== undefined) {
+					// hinge at one edge of the piece (in its own rotation), swing open / slam shut about it
+					const w = (e.size ?? [1])[0] / 2;
+					const sgn = e.hinge === 'right' ? 1 : -1;
+					const at0 = e.at ?? [0, 0];
+					const cx = at0[0] ?? 0;
+					const cz = at0[at0.length - 1] ?? 0;
+					const r0 = e.rot ?? 0;
+					const hx = e.hingeAt ? e.hingeAt[0] : cx + sgn * w * Math.cos(r0);
+					const hz = e.hingeAt ? e.hingeAt[1] : cz - sgn * w * Math.sin(r0);
+					const ez = (k: number) => {
+						const x = Math.max(0, Math.min(1, k));
+						return x * x * (3 - 2 * x);
+					};
+					const open = ez((t - e.swingAt) / 1.6);
+					const shut = e.closeAt !== undefined ? Math.min(1, Math.max(0, (t - e.closeAt) / (e.closeTime ?? 0.22))) ** 2 : 0;
+					const ang = (e.swing ?? 1.3) * Math.max(0, open - shut);
+					return (
+						<group key={i} position={[hx, 0, hz]} rotation={[0, ang, 0]}>
+							<group position={[-hx, 0, -hz]}>
+								<Element e={e} t={t} lighting={lighting} i={i} />
+							</group>
+						</group>
+					);
+				}
 				if (e.breakAt === undefined || t < e.breakAt) return <Element key={i} e={e} t={t} lighting={lighting} i={i} />;
 				// breaking away: pivot about the piece itself, drop to the water line, tilt, drift downstream
 				const h = Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
@@ -394,6 +460,18 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 				const px = at[0] ?? 0;
 				const pz = at[at.length - 1] ?? 0;
 				const py = at.length === 3 ? at[1] : 0;
+				if (e.breakMode === 'sink') {
+					// earth sliding off: tilt away, slide down and sink below the ground
+					const kk = Math.min(1, k / 1.4);
+					const sl = kk * kk;
+					return (
+						<group key={i} position={[px + Math.sin(i * 1.7) * sl * 2.2, py - sl * ((e.size?.[1] ?? 6) + Math.max(0, py) + 2), pz + Math.cos(i * 1.3) * sl * 1.6]} rotation={[Math.sin(i) * 0.6 * sl, 0, Math.cos(i) * 0.6 * sl]}>
+							<group position={[-px, -py, -pz]}>
+								<Element e={e} t={t} lighting={lighting} i={i} />
+							</group>
+						</group>
+					);
+				}
 				const drop = Math.min(1, k * 2.4);
 				const jolt = k < 0.15 ? Math.sin(k * 120) * 0.04 : 0;
 				return (

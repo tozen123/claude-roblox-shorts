@@ -228,6 +228,9 @@ class QA:
         # reverse shot: the boy, then the dog he rejects) is a real cut
         def subj_far(a, b):
             fa, fb = a["camera"]["focus"], b["camera"]["focus"]
+            ta, tb = a["camera"].get("target"), b["camera"].get("target")
+            if ta and tb and math.hypot(ta[0] - tb[0], ta[2] - tb[2]) > 3.0:
+                return True  # over the same shoulder at someone else
             return math.hypot(fa[0] - fb[0], fa[2] - fb[2]) > 1.2 or abs(a["camera"].get("yaw", 0) - b["camera"].get("yaw", 0)) > 0.6
         same = [shots[i]["id"] for i in range(1, len(shots)) if shots[i]["camera"]["preset"] == shots[i - 1]["camera"]["preset"]
                 and shots[i]["env"] == shots[i - 1]["env"] and not subj_far(shots[i], shots[i - 1])]
@@ -335,7 +338,13 @@ class QA:
         # detected cuts in the actual render
         diffs = np.mean(np.abs(np.diff(fr, axis=0)), axis=(1, 2))
         thr = max(12.0, float(np.percentile(diffs, 80)) * 2.2)
-        det = [(i + 1) / fps_a for i, d in enumerate(diffs) if d > thr]
+        # a hard cut is either a big absolute change or a spike far above its neighbours (two shots with the same palette)
+        det = []
+        for i, d in enumerate(diffs):
+            nb = np.concatenate([diffs[max(0, i - 4):i], diffs[i + 1:i + 5]])
+            local = float(np.median(nb)) if len(nb) else 0.0
+            if d > thr or (d > 4.0 and d > 3.5 * max(local, 0.8)):
+                det.append((i + 1) / fps_a)
         first_det = next((c for c in det if c > 0.15), None)
         self.check(g, "first visual cut detected in video", first_det is not None and first_det < FIRST_CUT_MAX,
                    f"{first_det:.2f}s" if first_det else "none", f"< {FIRST_CUT_MAX}s")

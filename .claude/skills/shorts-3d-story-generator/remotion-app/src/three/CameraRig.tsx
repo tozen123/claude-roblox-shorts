@@ -25,6 +25,10 @@ export const CAMERA_PRESET_TABLE: Record<Exclude<CameraSpec['preset'], 'over_the
 	tight_face: {from: [0.3, 2.45, 3.9], to: [0.12, 2.43, 3.25], lookY: 2.47, fov: 32},
 	vertigo_top_down: {from: [0, 19, 7.5], to: [0, 15, 6.2], lookY: 0.4, fov: 50},
 	side_tracking: {from: [-3.6, 2.75, 11.0], to: [3.6, 2.75, 11.0], lookY: 2.5, fov: 44},
+	// at ankle height close in front, looking steeply up: walls and giants tower (sized with the subject)
+	worms_eye: {from: [0.7, 0.22, 3.8], to: [0.4, 0.28, 2.9], lookY: 6.2, fov: 72},
+	// high above, looking down on the whole place (a town inside its wall, a crowd streaming to a gate)
+	birds_eye: {from: [0, 36, 12], to: [0, 31, 9], lookY: 0, fov: 55},
 };
 
 const rotY = (v: Vec3, yaw: number): Vec3 => {
@@ -55,10 +59,10 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 		const perp: Vec3 = [dir[2], 0, -dir[0]];
 		const osz = cam.size ?? 1; // a giant's shoulder is higher and wider
 		const back = lerp(3.0, 2.5, p) * z * osz;
-		const side = lerp(1.25, 1.0, p) * osz;
+		const side = lerp(len > 8 ? 0.7 : 1.25, len > 8 ? 0.55 : 1.0, p) * osz; // far target (a giant): keep the shoulder inside the narrow 9:16 frame
 		// keep the camera on the +Z side of the action so interior sets stay open
 		const sgn = perp[2] >= 0 ? 1 : -1;
-		pos = [f[0] - dir[0] * back + perp[0] * side * sgn, f[1] + 2.75 * osz, f[2] - dir[2] * back + perp[2] * side * sgn + 1.2];
+		pos = [f[0] - dir[0] * back + perp[0] * side * sgn, f[1] + 2.75 * osz, f[2] - dir[2] * back + perp[2] * side * sgn + (len > 8 ? 0 : 1.2)];
 		look = [b[0], b[1] + 2.35 * (cam.lookScale ?? 1), b[2]];
 		fov = 44;
 	} else {

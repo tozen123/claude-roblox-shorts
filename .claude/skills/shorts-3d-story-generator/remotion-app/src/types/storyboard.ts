@@ -31,6 +31,9 @@ export const CAMERA_PRESETS = [
 	'vertigo_top_down',
 	'side_tracking',
 	'medium_two',
+	// scale shots: a worm's-eye view up at something huge, a bird's-eye view down on a whole place
+	'worms_eye',
+	'birds_eye',
 ] as const;
 export const EXPRESSIONS = [
 	'happy',
@@ -111,6 +114,8 @@ export const ANIMS = [
 	'jump',
 	// riding a bike (held prop 'bike')
 	'ride',
+	// sliding down a slope (a giant's arm, a slide, a roof) seated, leaning back, arms up; moves along its path
+	'slide',
 ] as const;
 export const FX_TYPES = [
 	'orbs',
@@ -194,14 +199,15 @@ export const actorSchema = z.object({
 	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
 	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'ball', 'bike', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'ball', 'bike', 'bell', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
 	propFrom: z.number().optional(),
 	propUntil: z.number().optional(),
 	/** id of the character (or 'camera') this actor turns its head toward */
 	lookAt: z.string().optional(),
 	/** hand contact with another character: the arm(s) aim at a contact point on the partner and stop at its surface */
-	reach: z.object({to: z.string(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back', 'arm']), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
+	/** hands on a partner (`to` + `point`) or on a fixed floor-relative world point (`at`: a giant's arm resting on the grass) */
+	reach: z.object({to: z.string().optional(), at: vec3.optional(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back', 'arm']).default('arm'), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
 	/** expression changes at exact word times */
 	exprTimeline: z.array(z.object({t: z.number(), e: z.string()})).optional(),
 	/** the character is speaking (mouth animates) between these absolute times */

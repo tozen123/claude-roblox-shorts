@@ -98,6 +98,16 @@ a web page does not count. After approval:
    `python "$S/run.py" --workdir shorts-output/<slug> --preview auto`
    Read `previews/contact_*.jpg`. Fix story `visual` hints (or code) and re-run with
    `--from storyboard` until the frames are right. Voice re-runs are free (cached take).
+   After every storyboard the runner also prints the **shot probe** (`shot_probe.py --workdir <wd> [--at 9.0,35.2]`,
+   no render, seconds): it replays the camera rig for each shot and flags a camera INSIDE a body / wall / hill,
+   a subject OFF-FRAME or BLOCKED, a near object that FILLS the frame, or SKY with nothing in it. Fix those
+   (`camFocus`, `camYaw`, `camSize`, or move the people) before rendering stills. To pick an angle, loop
+   `shot_probe.probe(sb, shot, t)` over candidate `camYaw` / `camSize` values and keep one with no notes.
+   Flags on people lying or sitting ON a giant are usually false alarms (the body boxes are coarse).
+   `EMPTY` = more than a third of the frame is bare far land or a bare skyline: dress that side of the set.
+   **Continuity across a pan:** someone who changes pose (a giant standing up) stays WHERE they were; never re-place
+   them for the next line, or they vanish mid-pan. **Lists of people** ("every family, every kid, every grandma")
+   are different people in one place, each line a pan to the next group, never the same pair re-framed.
 2. **Full run** (render ~10 min → run in the background and wait for it):
    `python "$S/run.py" --workdir shorts-output/<slug> [--out <path>.mp4]`
    It prints 1–4 lines per stage (full logs in `<workdir>/logs/`), runs QA, auto-fixes known QA
@@ -208,12 +218,12 @@ beat or moment turns inference off.
 | `env` | a built-in set `town_square suburban_street water_tower school_hallway park_tree storm_sky bedroom classroom beach underwater forest cliff museum frozen_lake rooftop stage`, **or the name of a custom set in `"sets"`** — the place the line names (references build the story's own places) |
 | `decor` | `halloween winter party spooky` themed dressing on any set (also inferred from words; story-level `"decor"` applies everywhere) |
 | `lighting` / `sky` | `day golden night storm` / `smiling worried frowning crying` (`sky_body` auto) |
-| `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking` |
-| framing | beat/moment `"camFocus": "<id>"` (or a point `[x, y, z]`) keeps every shot of the line on that actor/spot, and close shots never chase a runner across the set. `"camYaw": <rad>` orbits the camera (about 1.3 = side-on, which reads a standoff, a walk-up or a slope). A single listed camera is honoured in a new place. Over-the-shoulder is always taken over the smaller character's shoulder, looking up at a giant (never from behind a giant's back) |
+| `cameras` | `wide_establishing low_angle_hero medium_two tight_face over_the_shoulder vertigo_top_down side_tracking worms_eye birds_eye`. **Scale shots:** `worms_eye` sits at the feet looking straight up (wide FOV), so a wall or a giant towers. `birds_eye` looks down from high above, so a town, a crowd or a stampede reads as small. Cut from one to the other to exaggerate height. Pair them with `camFocus` / `camSize` on huge things |
+| framing | beat/moment `"camSize"` / `"camZoom"` set the framing scale by hand (e.g. a giant's face: a point `camFocus` at chest height plus `camSize` of about 0.6 × its scale). Giants are framed by their real height: lying = 0.35 × scale, sitting = 0.7 × scale, so a lying giant is not shot from miles away. Close shots of someone lying aim at their face, from above. `"camFocus": "<id>"` (or a point `[x, y, z]`) keeps every shot of the line on that actor/spot, and close shots never chase a runner across the set. `"camYaw": <rad>` orbits the camera (about 1.3 = side-on, which reads a standoff, a walk-up or a slope). A single listed camera is honoured in a new place. Over-the-shoulder is always taken over the smaller character's shoulder, looking up at a giant (never from behind a giant's back) |
 | `actors[]` | `id` (character id or `npc0`…`npc9`), `anim` (`idle walk run float wave cheer sit talk sad reach hold_hands climb fall phone lie point laugh`), `expression` (`neutral happy excited sad shocked crying angry worried determined scared smug laughing love confused sleepy embarrassed furious surprised`, or a custom one), `tag`, `tagTo`, `tagColor`, `prop` (`phone`/`treat`), `move` (`enter_left enter_right exit_left exit_right rise fall climb_up climb_down approach retreat`), `face` (`camera away left right`) |
-| `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople |
-| action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb) |
-| more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack ball bike`), `move` (+ `drop_in portal_in sky_drop flee`), `contact: true` (meant to bump into someone: a dog slamming into legs), `reach: "<id>"` (shorthand for a hand on their shoulder). Riding: `"anim": "ride", "prop": "bike"` with `pos`/`to` (spinning wheels, pedalling, faces where it rides) |
+| `crowd`, `crowd_anim`, `crowd_expr`, `crowd_tags` | background townspeople. A crowd that stays in the set reacts to each line's own `crowd_anim` / `crowd_expr` (calm, then `run` + `scared` the moment the bell rings) without being swapped for a new crowd. **A `run` / `walk` crowd travels** (≈6 / 1.5 units a second, steady across cuts, carrying on from where it got to): toward `"crowd_to": [x, z]` (the gate, the exit) or the way it faces; `"crowd_still": true` keeps it on the spot. `"crowd_at": [x, z]` puts the crowd's line there (cheering BEHIND the main action, never standing among the people the line is about) |
+| action anims | `sneeze fly lift punch kick dodge roll trip grab throw cast land hit pushup block` (one-shots play from the verb). `slide` = sliding down a slope seated, leaning back, arms up: give `pos` at the top and `to` at the bottom (it accelerates down the line) |
+| more actor keys | `handFx` (`fire ice zap glow`), `frozen`, `scale` (0.55 = baby), `prop` (`phone treat car jar backpack ball bike bell`; a held `bell` swings and rings on `wave`/`cheer`), `move` (+ `drop_in portal_in sky_drop flee`), `contact: true` (meant to bump into someone: a dog slamming into legs), `reach: "<id>"` (shorthand for a hand on their shoulder), `reach: {"at": [x, y, z], "hand": "R"}` (an arm resting on a fixed point: a sitting giant's arm down to the grass is a ramp kids can `slide` down; the arm is 1 × scale long from the shoulder at about 1.23 × scale high when sitting), `ease` on a move (`linear` default for `run`/`ride`, so a chase keeps its speed across cuts; `in` for `slide`; `inout` otherwise). Riding: `"anim": "ride", "prop": "bike"` with `pos`/`to` (spinning wheels, pedalling, faces where it rides) |
 | beat keys | `"transition": "cut"` (or `pan whip zoom dip_black dip_white sky floor pass`) forces how the line's first shot begins, e.g. a hard cut + lightning for a sudden disaster instead of an automatic sky tilt |
 | `props` | `[{"type": "curtains", "near": "npc7", "burn": true}]` — types `car crib curtains jar backpack table cake boulder stairs door bus bike ball books dog cat pumpkin gift trophy boat tree bench sign`; `at: [x, z]` to place exactly |
 | `interaction` | `{"type": "hug", "a": "max", "b": "eli"}` — `hug hold_hands give high_five push whisper comfort laugh_at turn_away walk_together fly_together look_at` (+ `"prop": "cup"` for give). Staged with distance, facing, eye contact, complementary poses, timed hand-off, and hand **contact points** (palms meet / rest on a shoulder / against a chest / around a back) solved per arm so hands touch the partner's surface and never sink into the body. Also inferred from the line ("hugged", "gave", "pushed", "laughed at", "didn't look down"...) |
@@ -301,12 +311,29 @@ beat or moment turns inference off.
 
 - Kinds — primitives: `box cylinder cone sphere` (`size` or `radius`/`height`, `color`, `lit`, `rot`) and
   `group` (`parts`, positioned/rotated/scaled together — model anything: a lighthouse, a rocket, a throne).
+  **Macro pieces (expanded by the planner, the actors' `bounds` + `"clear": [[x0, z0, x1, z1]...]` kept free):**
+  `{"kind": "town", "at": [x, z], "size": [w, d], "seed": n, "landmarks": 3}` = a lived-in town block (cobbled
+  ground, streets of houses, a row of taller shops, a market corner with stalls and bunting, lamps, trees, and
+  towers / a bell tower / a church spire tall enough to rise over a town wall; `"tall": false` drops those).
+  `{"kind": "wilds", "at": [x, z], "size": [w, d], "density": 0.45, "far": "-z"}` = open nature (grass, rolling
+  hills, forest clumps, trees, rocks, flowering bushes, tufts, and mountains far beyond the `far` edge;
+  `"mountains": false` to skip; `"keep_stage": false` also fills INSIDE a big stage, keeping only its `"clear"` lanes empty: the
+  road, the run lane, where the giants lie). **Never leave an empty far space:** every direction a camera looks needs
+  something there (hills, forest, town, mountains, a castle on a hill); bare flat land in the middle distance reads
+  as unfinished. The story validator warns about a set side with no backdrop, and the shot probe flags EMPTY frames.
+  **Dress both sides of every boundary:** a town wall has the town behind it
+  (`town`) and nature in front (`wilds`) in EVERY set that shows it (the square, the valley, the wall top), so a
+  camera looking through a gate or over a wall always finds the right world there. Keep density ~0.4–0.5 on
+  areas larger than 150 x 100 (render time).
+  **Heights:** a primitive's `at` y is its BASE (a sphere `[x, y, z]` with `size` h spans y..y+h: a mound
+  whose top should be at 7.6 needs `y = 7.6 - h`). In a raised set (`"floor": 24`, the top of a wall) actor
+  heights are measured from that floor: stand people at y 0 there (the planner fixes an absolute height and says so).
   Built pieces: `house house_row building wall road path fence tree tree_row forest bush rock mountain
   water pond river pool bridge platform water_tower car stall tent campfire playground statue flag
   bench lamp lamp_row sign balloons bunting string_lights glow light grass`.
 - `at` is `[x, z]` (ground) or `[x, y, z]`; lines (`wall road path fence river bridge *_row string_lights`) go `at`→`to`.
 - Solid elements (house, building, wall, rock, tree, pool, water, stall, car, water_tower…) become
-  obstacles: the planner keeps every character out of them and inside `bounds`. Houses / house rows take `"lit": false` for a blackout (all windows dark). Any top-level piece can take `"breakOn": "<word>"`: from that word of the narration the piece gives way (pieces go one after another, drop to the water line, tilt and drift off with the current). It is for a bridge breaking, a dam bursting or a wall collapsing in the same shot, with the actors still in it (no set swap). Mark one `"walkable": true`
+  obstacles: the planner keeps every character out of them and inside `bounds`. Houses / house rows take `"lit": false` for a blackout (all windows dark). Any top-level piece can take `"breakOn": "<word>"`: from that word of the narration the piece gives way (pieces go one after another, drop to the water line, tilt and drift off with the current). It is for a bridge breaking, a dam bursting or a wall collapsing in the same shot, with the actors still in it (no set swap). `"breakMode": "sink"` makes the pieces slide down and sink instead (earth sliding off a waking giant). Gates and doors take `"swingOn": "<word>"` (and optionally `"closeOn": "<word>"`) with `"hinge": "left|right"` and `"swing": <rad>`: they swing open on one word and slam shut on another, in the same set. Every part of one gate leaf (planks, studs, bars) takes the same `"hingeAt": [x, z]` so it all swings together (a stud with its own hinge is left hanging in the gateway). `"closeTime": <s>` is how long the slam takes (default 0.22 s; give 2–3 s for a huge gate grinding shut while people sprint through). A `mountain` is a rocky peak with ridges, a grassy skirt (`color2`) and snow once it is 34+ high. Ring an outside valley with them, plus hills (textured spheres), forests, rocks and grass, so it is never flat land. Spheres, cylinders and cones take `"texture"` too (a grassy mound). Mark one `"walkable": true`
   when the action happens in/on it (the pool they splash into, a stage). A walkable box over an obstacle (bridge planks over a creek,
   a dock over water) lets people stand on it even though the water underneath is solid.
 - Check the result for free before Stage 3: `python "$S/set_preview.py" --workdir shorts-output/<slug>`
