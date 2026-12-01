@@ -43,6 +43,10 @@ def rot_y(v, yaw):
 
 
 def camera(cam: dict, p: float, floor: float):
+    if cam.get("at") and cam.get("aim"):  # an authored camera: exact position and look point
+        a_, b_ = cam["at"], cam["aim"]
+        pos = [a_[0] + (b_[0] - a_[0]) * 0.12 * p, a_[1] + floor, a_[2] + (b_[2] - a_[2]) * 0.12 * p]
+        return pos, [b_[0], b_[1] + floor, b_[2]], float(cam.get("fov") or 40)
     f = (cam["focus"][0], cam["focus"][1] + floor, cam["focus"][2])
     z = cam.get("zoom", 1.0)
     if cam["preset"] == "over_the_shoulder" and cam.get("target"):
@@ -304,7 +308,8 @@ def probe(sb: dict, shot: dict, t: float) -> list[str]:
                     bare += 1  # a bare skyline
             else:
                 total += 1
-    if total and bare / total > 0.34:
+    custom = shot["env"] in (sb.get("sets") or {})  # built-in sets' scenery is not modelled here: no EMPTY verdict on them
+    if custom and total and bare / total > 0.34:
         notes.append(f"EMPTY: {bare}/{total} of the frame is bare far land or a bare skyline (add hills, trees, town, mountains there)")
     if not hits:
         notes.append("SKY: nothing in the middle of the frame")

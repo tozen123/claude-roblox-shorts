@@ -24,6 +24,7 @@ import {
 } from './Scenery';
 import {beamTexture} from './textures';
 import {ExtraEnvironment} from './Environments2';
+import {House} from './House';
 
 /** Height of the walkable floor per environment (actors + camera are offset by this). */
 export const ENV_FLOOR: Record<EnvName, number> = {
@@ -69,10 +70,8 @@ export const ENV_INTERIOR: Record<EnvName, boolean> = {
 	bedroom: true,
 };
 
-type EnvProps = {lighting: Lighting; t: number};
+type EnvProps = {lighting: Lighting; t: number; opts?: Record<string, unknown>};
 
-const HOUSE_COLORS = ['#F7C8A0', '#F2E3B3', '#BFE3F2', '#F5B7B1', '#C9E8B5', '#E8D3F0', '#FFE08A'];
-const ROOF_COLORS = ['#C0503B', '#8E4A35', '#5C6F8F', '#A8452E', '#6B7F56'];
 
 export const Ground: React.FC<{color: string; size?: number; surface?: string}> = ({color, size = 320, surface = 'ground'}) => {
 	const map = surfaceTexture(surface, color, size / (TILE[surface] ?? 6), size / (TILE[surface] ?? 6));
@@ -84,67 +83,15 @@ export const Ground: React.FC<{color: string; size?: number; surface?: string}> 
 	);
 };
 
-export const House: React.FC<{
-	position: [number, number, number];
-	seed: number;
-	lighting: Lighting;
-	rotY?: number;
-	scale?: number;
-	detail?: boolean;
-	/** a blackout: every window dark */
-	lightsOff?: boolean;
-}> = ({position, seed, lighting, rotY = 0, scale = 1, detail = true, lightsOff = false}) => {
-	const r = seeded(seed);
-	const w = 4.4 + r() * 1.6;
-	const h = 3.2 + r() * 1.4;
-	const d = 4.2 + r() * 1.0;
-	const wall = HOUSE_COLORS[Math.floor(r() * HOUSE_COLORS.length)];
-	const roof = ROOF_COLORS[Math.floor(r() * ROOF_COLORS.length)];
-	const lit = isDark(lighting) || lighting === 'golden';
-	const winOn = lit && r() > 0.25 && !lightsOff;
-	const win = winOn ? '#FFD977' : lighting === 'day' ? '#9ED4F5' : '#3B4A6B';
-	const shutter = ['#4A7BB7', '#3E8E5E', '#B5503B', '#6B5B95'][Math.floor(r() * 4)];
-	return (
-		<group position={position} rotation={[0, rotY, 0]} scale={scale}>
-			<Box size={[w, h, d]} color={wall} position={[0, h / 2, 0]} r={0.1} texture={seed % 3 === 0 ? 'brick' : 'siding'} />
-			<Box size={[w + 0.25, 0.3, d + 0.25]} color="#FFFFFF" position={[0, h, 0]} r={0.06} cast={false} />
-			<mesh position={[0, h + 1.05, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-				<coneGeometry args={[Math.max(w, d) * 0.82, 2.1, 4]} />
-				<meshStandardMaterial color="#FFFFFF" map={surfaceTexture('shingles', roof, 3, 1.5)} roughness={0.9} flatShading />
-			</mesh>
-			<Box size={[0.6, 1.3, 0.6]} color="#8A6F5C" position={[w * 0.25, h + 1.4, -0.4]} r={0.05} />
-			<Box size={[0.9, 1.7, 0.12]} color="#7A4B2A" position={[-w * 0.2, 0.85, d / 2 + 0.03]} r={0.05} />
-			{detail ? (
-				<>
-					<Box size={[1.5, 0.12, 0.7]} color="#D9D2C3" position={[-w * 0.2, 0.06, d / 2 + 0.4]} r={0.03} cast={false} />
-					<Box size={[1.3, 0.1, 0.5]} color={roof} position={[-w * 0.2, 1.9, d / 2 + 0.25]} rotation={[0.35, 0, 0]} r={0.03} />
-					<Box size={[0.08, 0.08, 0.08]} color="#E8C25A" position={[-w * 0.2 + 0.3, 0.85, d / 2 + 0.1]} r={0.03} cast={false} />
-				</>
-			) : null}
-			{[w * 0.22, -w * 0.2].map((x, i) => (
-				<group key={i} position={[x, i === 0 ? 1.5 : h - 0.9, d / 2 + 0.04]}>
-					<Box size={[1.15, 1.05, 0.08]} color="#FFFFFF" r={0.04} />
-					<Box size={[0.95, 0.85, 0.1]} color={win} emissive={winOn ? '#FFC94D' : '#000000'} emissiveIntensity={winOn ? 1.6 : 0} r={0.03} />
-					{detail ? (
-						<>
-							<Box size={[0.3, 1.05, 0.06]} color={shutter} position={[-0.75, 0, 0]} r={0.03} cast={false} />
-							<Box size={[0.3, 1.05, 0.06]} color={shutter} position={[0.75, 0, 0]} r={0.03} cast={false} />
-							{i === 0 ? <Box size={[1.2, 0.3, 0.3]} color="#8A5A36" position={[0, -0.65, 0.15]} r={0.04} cast={false} /> : null}
-							{i === 0 ? <Box size={[1.0, 0.2, 0.2]} color={['#FF6B9D', '#FFD23F', '#B57BFF'][seed % 3]} position={[0, -0.45, 0.17]} r={0.08} cast={false} /> : null}
-						</>
-					) : null}
-				</group>
-			))}
-		</group>
-	);
-};
+export {House};
 
-export const Tree: React.FC<{position: [number, number, number]; seed: number; scale?: number; lighting: Lighting; t?: number}> = ({
+export const Tree: React.FC<{position: [number, number, number]; seed: number; scale?: number; lighting: Lighting; t?: number; snow?: boolean}> = ({
 	position,
 	seed,
 	scale = 1,
 	lighting,
 	t = 0,
+	snow = false,
 }) => {
 	const r = seeded(seed);
 	const leaf = isDark(lighting) ? '#2E6B4A' : lighting === 'golden' ? '#7DB341' : ['#4FB04A', '#5DC255', '#43A047'][Math.floor(r() * 3)];
@@ -158,6 +105,13 @@ export const Tree: React.FC<{position: [number, number, number]; seed: number; s
 				<Box size={[2.3, 1.7, 2.3]} color={leaf} position={[0, 0.7, 0]} r={0.45} />
 				<Box size={[1.5, 1.2, 1.5]} color={leaf} position={[0.25, 1.9, 0.1]} r={0.4} />
 				<Box size={[1.2, 0.9, 1.2]} color={leaf2} position={[-0.8, 0.5, 0.5]} r={0.35} />
+				{snow ? (
+					<>
+						<Box size={[2.0, 0.35, 2.0]} color="#F7FAFD" position={[0, 1.5, 0]} r={0.17} roughness={1} />
+						<Box size={[1.3, 0.3, 1.3]} color="#F7FAFD" position={[0.25, 2.45, 0.1]} r={0.14} roughness={1} />
+						<Box size={[1.0, 0.25, 1.0]} color="#F7FAFD" position={[-0.8, 0.95, 0.5]} r={0.12} roughness={1} />
+					</>
+				) : null}
 			</group>
 		</group>
 	);

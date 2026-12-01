@@ -43,6 +43,10 @@
     "backpack": "school backpack worn on the back",
     "mask": "villain eye mask",
     "earmuffs": "winter earmuffs",
+    "elf_ears": "pointy elf ears (skin colour)",
+    "elf_hat": "green elf hat with a red band and a gold bell",
+    "santa_hat": "red Santa hat with white fur trim and pompom",
+    "santa_belt": "Santa coat details: black belt, gold buckle, white fur trim",
     "smoke": "smoke face: dark smoke curls around the head and rises from the hood, glowing eyes stay visible (shadow beings)"
   },
   "surfaces": {

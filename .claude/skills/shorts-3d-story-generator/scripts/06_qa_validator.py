@@ -91,8 +91,10 @@ class QA:
 
     def body_r(self, cid: str) -> float:
         c = next((x for x in self.sb.get("characters", []) if x["id"] == cid), {})
+        if c.get("monster"):
+            return 0.55 * float(c.get("scale") or 1.0) / 1.7  # stick-thin, whatever its height
         if not c.get("species"):
-            return 1.0
+            return float(c.get("scale") or 1.0)  # half-size elves / kids take half the room
         return {"dog": 0.62, "cat": 0.4, "parrot": 0.22}.get(c["species"], 0.6) * float(c.get("size") or 1.0)
 
     def check(self, group: str, name: str, ok: bool, value, target: str) -> bool:
@@ -231,6 +233,9 @@ class QA:
             ta, tb = a["camera"].get("target"), b["camera"].get("target")
             if ta and tb and math.hypot(ta[0] - tb[0], ta[2] - tb[2]) > 3.0:
                 return True  # over the same shoulder at someone else
+            pa, pb = a["camera"].get("at"), b["camera"].get("at")
+            if bool(pa) != bool(pb) or (pa and pb and math.dist(pa, pb) > 1.0):
+                return True  # an authored camera (at/aim) is its own framing; its preset is only a label
             return math.hypot(fa[0] - fb[0], fa[2] - fb[2]) > 1.2 or abs(a["camera"].get("yaw", 0) - b["camera"].get("yaw", 0)) > 0.6
         same = [shots[i]["id"] for i in range(1, len(shots)) if shots[i]["camera"]["preset"] == shots[i - 1]["camera"]["preset"]
                 and shots[i]["env"] == shots[i - 1]["env"] and not subj_far(shots[i], shots[i - 1])]
@@ -363,9 +368,9 @@ class QA:
             text = " ".join(w["text"] for w in c["words"])
             emph = max((1.28 if w.get("emph") else 1.0) for w in c["words"])
             est = len(text) * C.CAPTION_CHAR_W * cs["fontSize"] * emph
-            fit = min(1.0, cs["maxWidthPct"] * Wpx / est) if est else 1.0
+            fit = min(1.0, cs["maxWidthPct"] * Wpx / 1.12 / est) if est else 1.0  # PopCaptions fits with room for the pop
             font = cs["fontSize"] * fit
-            width = min(est, cs["maxWidthPct"] * Wpx) * 1.12  # + pop overshoot
+            width = min(est, cs["maxWidthPct"] * Wpx / 1.12) * 1.12  # + pop overshoot
             height = font * 1.08 * emph * 1.12 + font * 0.26  # + stroke/shadow
             top, bottom = cs["topPct"] * Hpx - height / 2, cs["topPct"] * Hpx + height / 2
             left, right = (Wpx - width) / 2, (Wpx + width) / 2

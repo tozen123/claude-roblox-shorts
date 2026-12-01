@@ -52,6 +52,88 @@ const blocks = (ctx: Ctx, S: number, c: string, rows: number, cols: number, mort
 };
 
 const DRAW: Record<string, (ctx: Ctx, S: number, c: string, seed: number) => void> = {
+	lava: (ctx, S, c, seed) => {
+		// molten lava: white-hot / orange glow underneath, dark cooling crust plates (jittered cells, wrapped so
+		// the tile repeats seamlessly) with glowing cracks between them
+		const g = ctx.createLinearGradient(0, 0, S, S);
+		g.addColorStop(0, '#FFD25A');
+		g.addColorStop(0.5, c);
+		g.addColorStop(1, '#FF9A2E');
+		ctx.fillStyle = g;
+		ctx.fillRect(0, 0, S, S);
+		const r = rng(seed);
+		for (let i = 0; i < 18; i++) {
+			const x = r() * S;
+			const y = r() * S;
+			const rad = 10 + r() * 26;
+			const hg = ctx.createRadialGradient(x, y, 0, x, y, rad);
+			hg.addColorStop(0, 'rgba(255,240,170,0.85)');
+			hg.addColorStop(1, 'rgba(255,200,80,0)');
+			ctx.fillStyle = hg;
+			ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+		}
+		const N = 5;
+		const cell = S / N;
+		for (let gy = 0; gy < N; gy++)
+			for (let gx = 0; gx < N; gx++) {
+				const cx = (gx + 0.5 + (r() - 0.5) * 0.4) * cell;
+				const cy = (gy + 0.5 + (r() - 0.5) * 0.4) * cell;
+				const pts: [number, number][] = [];
+				const m = 7;
+				const rot = r() * 6.28;
+				for (let k = 0; k < m; k++) {
+					const a = rot + (k / m) * Math.PI * 2;
+					const rr = cell * (0.26 + r() * 0.12); // smaller plates: more glowing cracks
+					pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+				}
+				const tone = r();
+				for (const ox of [-S, 0, S])
+					for (const oy of [-S, 0, S]) {
+						ctx.beginPath();
+						pts.forEach(([px, py], k) => (k ? ctx.lineTo(cx + ox + px, cy + oy + py) : ctx.moveTo(cx + ox + px, cy + oy + py)));
+						ctx.closePath();
+						ctx.fillStyle = tone < 0.5 ? '#2B1510' : tone < 0.85 ? '#3D1E14' : '#5A2A16';
+						ctx.fill();
+						ctx.strokeStyle = 'rgba(255,110,30,0.55)'; // the hot edge of each plate
+						ctx.lineWidth = 2;
+						ctx.stroke();
+					}
+			}
+		speckle(ctx, S, '#3A1A12', 500, 0.3, 1.6, seed + 3);
+	},
+	basalt: (ctx, S, c, seed) => {
+		// volcanic rock: dark rough stone, ash streaks, glowing orange lava veins
+		ctx.fillStyle = c;
+		ctx.fillRect(0, 0, S, S);
+		const r = rng(seed);
+		for (let i = 0; i < 40; i++) {
+			ctx.fillStyle = rgba(r() < 0.5 ? shade(c, -0.18) : shade(c, 0.12), 0.4);
+			ctx.beginPath();
+			ctx.ellipse(r() * S, r() * S, 10 + r() * 26, 6 + r() * 14, r() * 3, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		speckle(ctx, S, c, 1400, 0.35, 2, seed + 1);
+		for (let v = 0; v < 5; v++) {
+			let x = r() * S;
+			let y = r() * S * 0.3;
+			ctx.lineCap = 'round';
+			for (let k = 0; k < 9; k++) {
+				const nx = x + (r() - 0.5) * 40;
+				const ny = y + 14 + r() * 22;
+				ctx.strokeStyle = 'rgba(255,120,30,0.85)';
+				ctx.lineWidth = 2.2;
+				ctx.beginPath();
+				ctx.moveTo(x, y);
+				ctx.lineTo(nx, ny);
+				ctx.stroke();
+				ctx.strokeStyle = 'rgba(255,200,80,0.5)';
+				ctx.lineWidth = 0.8;
+				ctx.stroke();
+				x = nx;
+				y = ny;
+			}
+		}
+	},
 	ground: (ctx, S, c, seed) => {
 		ctx.fillStyle = c;
 		ctx.fillRect(0, 0, S, S);
@@ -324,6 +406,6 @@ export const surfaceTexture = (kind: string, color: string, rx = 1, ry = 1): THR
 
 /** Default world size of one tile per surface (metres-ish). */
 export const TILE: Record<string, number> = {
-	brick: 2.2, stone: 3, tiles: 2, planks: 2.4, wood: 3, shingles: 2.2, siding: 2.4, cobble: 2.4, concrete: 3,
+	lava: 5, basalt: 4, brick: 2.2, stone: 3, tiles: 2, planks: 2.4, wood: 3, shingles: 2.2, siding: 2.4, cobble: 2.4, concrete: 3,
 	plaster: 4, metal: 2, grass: 5, dirt: 5, sand: 5, snow: 6, asphalt: 5, carpet: 3, water: 6, ground: 6,
 };

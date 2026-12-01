@@ -169,7 +169,8 @@ def validate_expression(name: str, d: dict) -> list[str]:
 
 SET_KINDS = ("box cylinder cone sphere group house house_row tree_row lamp_row fence tree forest bush lamp bench "
              "wall road path water pond river pool water_tower bridge platform building car stall balloons bunting "
-             "campfire tent rock mountain playground statue flag string_lights glow light grass sign town wilds").split()
+             "campfire tent rock mountain playground statue flag string_lights glow light grass sign town wilds lava wave "
+             "ferris_wheel street_sign bike piano xmas_tree sleigh reindeer present coal_sack snowman wreath note glass clock clock_tower waterfall avalanche").split()
 SET_GROUNDS = ("grass", "sand", "stone", "wood", "snow", "asphalt", "tiles", "dirt", "water")
 
 
@@ -388,18 +389,26 @@ EXPRESSIONS = ["happy", "excited", "neutral", "sad", "shocked", "crying", "angry
                "laughing", "love", "confused", "sleepy", "embarrassed", "furious", "surprised"]  # = assets/faces.json
 SKY_EMOTIONS = ["smiling", "worried", "frowning", "crying"]
 FIGHTS = ("grab", "strike", "kick", "dodge", "roll_under", "misdirect", "sidestep", "charge", "standoff")
-ANIMS = ["idle", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
+ANIMS = ["idle", "carry", "shovel", "trudge", "walk", "run", "float", "wave", "cheer", "sit", "talk", "sad", "reach", "hold_hands", "climb", "fall",
          "phone", "lie", "point", "laugh", "sneeze", "fly", "lift", "punch", "kick", "dodge", "roll", "trip", "grab", "throw", "cast", "land", "hit", "pushup", "block", "hug", "give", "receive", "high_five", "push", "whisper", "comfort", "nod", "listen", "stance", "strike", "duck", "lunge",
          "wag", "bark", "cower", "scratch", "guard", "sleep", "jump", "ride", "slide"]
 PET_ANIMS = ["wag", "bark", "cower", "scratch", "guard", "sleep", "jump"]  # pets (Pet.tsx); people ride bikes
 FX = ["orbs", "rain", "lightning", "sparkles", "confetti", "hearts", "shockwave", "burst", "smoke", "aura", "shake",
       "fire", "fireball", "ice", "zap", "beam", "portal", "explosion", "water_orb", "water_stream", "tsunami", "bubbles", "splash", "debris", "rays"]
 HAND_FX = ["fire", "ice", "zap", "glow", "none"]
-HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "bell", "none"]
+HELD_PROPS = ["phone", "treat", "car", "jar", "backpack", "cup", "umbrella", "pan", "sword", "spear", "hammer", "bow", "shield", "lantern", "ball", "bike", "bell", "piano", "sleigh", "present", "letter", "shovel", "sack", "none"]
 PROPS = ["car", "crib", "curtains", "jar", "backpack", "table", "cake", "boulder", "stairs", "door", "bus", "bike", "ball",
          "books", "dog", "cat", "pumpkin", "gift", "trophy", "boat", "tree", "bench", "sign"]
 SFX = ["whoosh", "magic_chime", "pop", "phone_buzz", "text_ding", "thunder", "crowd_cheer", "sad_sting", "impact", "heartbeat",
-       "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser", "splash", "wave"]
+       "fire", "ice", "zap", "punch", "thud", "poof", "boom", "riser", "splash", "wave", "hush"]
+MEME_DIR = Path(__file__).resolve().parent.parent / "assets" / "audio" / "meme"
+
+
+def meme_sfx() -> list[str]:
+    """Meme sound cues (goofy stingers: fahhh, oh_my_god, vine_boom, bruh...) = the clips in assets/audio/meme/."""
+    return sorted(p.stem for p in MEME_DIR.glob("*.*")) if MEME_DIR.exists() else []
+
+
 HAIR = ["short", "long", "spiky", "bun", "cap", "hood", "bald", "ponytail", "curly", "mohawk"]
 MOVES = ["stairs_up", "enter_left", "enter_right", "exit_left", "exit_right", "rise", "fall", "climb_up", "climb_down", "approach", "retreat", "drop_in", "portal_in", "sky_drop", "flee"]
 
@@ -507,3 +516,23 @@ def drama_infer(text: str) -> tuple[str | None, int, str | None]:
     if len(text.split()) <= 4:
         sc += 1
     return best, sc, trig
+
+
+def sfx_onsets(name: str) -> list[float]:
+    """Hit times (s) inside a sound cue: the peaks of its loudness envelope (the three 'HUSS'es of hush,
+    each punch of a combo). Used to land actions exactly on the sound."""
+    import subprocess
+    import numpy as np
+    from scipy.signal import find_peaks
+    base = Path(__file__).resolve().parent.parent / "assets" / "audio"
+    f = next((d / f"{name}{ext}" for d in (base, base / "meme") for ext in (".mp3", ".wav") if (d / f"{name}{ext}").exists()), None)
+    if f is None:
+        return []
+    sr = 8000
+    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(f), "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"], capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32)
+    if not len(x):
+        return []
+    e = np.sqrt(np.convolve(x * x, np.ones(160) / 160, "same"))
+    pk, _ = find_peaks(e, height=e.max() * 0.3, distance=int(0.12 * sr))
+    return [round(float(p) / sr, 3) for p in pk]

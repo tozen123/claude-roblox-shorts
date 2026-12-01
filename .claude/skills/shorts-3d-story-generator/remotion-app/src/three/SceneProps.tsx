@@ -1,3 +1,4 @@
+import {BikeModel} from './Bike';
 import React from 'react';
 import type {SceneProp} from '../types/storyboard';
 import {Box} from './common';
@@ -125,17 +126,10 @@ const Prop: React.FC<{p: SceneProp; t: number}> = ({p, t}) => {
 			fireAt = [0, 3, 0];
 			break;
 		case 'bike':
+			// front wheel toward +x (as before), parked on its kickstand
 			body = (
-				<group>
-					{[-0.75, 0.75].map((x) => (
-						<mesh key={x} position={[x, 0.5, 0]}>
-							<torusGeometry args={[0.45, 0.06, 8, 20]} />
-							<meshStandardMaterial color="#1B1F2A" />
-						</mesh>
-					))}
-					<Box size={[1.5, 0.08, 0.08]} color="#E03A3A" position={[0, 0.85, 0]} rotation={[0, 0, 0.15]} r={0.02} />
-					<Box size={[0.08, 0.7, 0.08]} color="#E03A3A" position={[0.6, 1.0, 0]} r={0.02} />
-					<Box size={[0.4, 0.08, 0.6]} color="#1B1F2A" position={[0.6, 1.35, 0]} r={0.02} />
+				<group rotation={[0, Math.PI / 2, 0]}>
+					<BikeModel t={0} color="#E03A3A" parked />
 				</group>
 			);
 			break;

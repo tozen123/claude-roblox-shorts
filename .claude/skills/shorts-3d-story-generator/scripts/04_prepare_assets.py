@@ -418,6 +418,38 @@ def sfx_thud() -> np.ndarray:
     return np.tanh((body + dirt) * 1.8)
 
 
+def sfx_hush() -> np.ndarray:
+    """Fallback for the meme stinger: three whispered 'hsh' puffs, a little giggle, three more."""
+    sr = SR
+    rng = np.random.default_rng(7)
+    out = np.zeros(int(sr * 2.2))
+
+    def puff(t0, dur=0.17, amp=0.5):
+        n = int(dur * sr)
+        noise = rng.standard_normal(n)
+        # 'sh' colour: high-passed noise via first difference, then a soft envelope
+        sh = np.diff(noise, prepend=0.0) * 0.6 + noise * 0.25
+        env = np.sin(np.linspace(0, np.pi, n)) ** 1.5
+        i = int(t0 * sr)
+        out[i:i + n] += sh[: len(out) - i] * env[: len(out) - i] * amp
+
+    def giggle(t0):
+        for k in range(4):
+            n = int(0.07 * sr)
+            tt = np.arange(n) / sr
+            f = 520 + 60 * k
+            v = np.sin(2 * np.pi * f * tt) * np.sin(np.linspace(0, np.pi, n)) * 0.18
+            i = int((t0 + k * 0.09) * sr)
+            out[i:i + n] += v[: len(out) - i]
+
+    for k in range(3):
+        puff(0.05 + k * 0.22)
+    giggle(0.78)
+    for k in range(3):
+        puff(1.28 + k * 0.22)
+    return np.stack([out, out], axis=1) * 0.8
+
+
 def sfx_poof() -> np.ndarray:
     """Comic poof / 'choo' burst."""
     n = int(0.45 * SR)
@@ -452,6 +484,7 @@ ASSETS = {
     "punch.wav": (sfx_punch, 0.85),
     "thud.wav": (sfx_thud, 0.85),
     "poof.wav": (sfx_poof, 0.75),
+    "hush.wav": (sfx_hush, 0.9),
 }
 
 
@@ -672,6 +705,12 @@ def main() -> int:
     out = wd / "audio"
     out.mkdir(parents=True, exist_ok=True)
     made, over = [], []
+    meme_dir = OVERRIDE_DIR / "meme"
+    if meme_dir.exists():  # meme stingers (fahhh, oh_my_god, vine_boom...): imported as <name>.wav cues
+        for p in sorted(meme_dir.glob("*.*")):
+            dst = out / f"{p.stem}.wav"
+            if a.force or not dst.exists():
+                import_override(p, dst)
     for name, (fn, peak) in ASSETS.items():
         dst = out / name
         override = next((p for p in sorted(OVERRIDE_DIR.glob(Path(name).stem + ".*"))), None) if OVERRIDE_DIR.exists() else None

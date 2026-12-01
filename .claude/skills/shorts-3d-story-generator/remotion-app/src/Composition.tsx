@@ -7,6 +7,7 @@ import {Ambience} from './three/Ambience';
 import {registerExpressions} from './three/faces';
 import {BlockyCharacter, TAG_H, TAG_Y} from './three/BlockyCharacter';
 import {Pet} from './three/Pet';
+import {Nightmare} from './three/Nightmare';
 import {CameraRig, projectToScreen} from './three/CameraRig';
 import {SceneWipe} from './three/SceneWipe';
 import {transitionState} from './three/transitions';
@@ -266,6 +267,9 @@ export const Short: React.FC<Storyboard> = (sb) => {
 				<group position={[0, floorY, 0]}>
 					{shot.actors.map((a, i) => {
 						const c = charMap.get(a.id);
+						if (a.vanishAt !== undefined && tw >= a.vanishAt) return null;
+						if (c && c.monster)
+							return <Nightmare key={`${a.id}-${i}`} character={c} actor={a} t={tw} p={pw} index={i} shotStart={shot.start} lookTarget={lookTargetFor(a)} />;
 						if (c && c.species)
 							return <Pet key={`${a.id}-${i}`} character={c} actor={a} t={tw} p={pw} index={i} shotStart={shot.start} lookTarget={lookTargetFor(a)} talking={speaker?.actor === a.id} />;
 						return c ? (
@@ -273,8 +277,8 @@ export const Short: React.FC<Storyboard> = (sb) => {
 								key={`${a.id}-${i}`}
 								character={c}
 								actor={a}
-								t={tw}
-								p={pw}
+								t={a.still ? 0 : tw}
+								p={a.still ? 0 : pw}
 								index={i}
 								showTag={a.extra ? showExtraTags : showTags}
 								lookTarget={lookTargetFor(a)}
@@ -305,7 +309,7 @@ export const Short: React.FC<Storyboard> = (sb) => {
 			{flash > 0.02 ? <AbsoluteFill style={{backgroundColor: '#EAF2FF', opacity: flash * 0.55}} /> : null}
 			{!thumb && dr.vignette > 0 ? <AbsoluteFill style={{background: `radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 40%, rgba(0,0,0,${dr.vignette}) 100%)`, pointerEvents: 'none'}} /> : null}
 			{!thumb && dr.speed > 0.02 ? <SpeedLines t={t} width={width} height={height} strength={dr.speed} /> : null}
-			{!thumb && dr.flash > 0.02 ? <AbsoluteFill style={{backgroundColor: '#FFFFFF', opacity: dr.flash}} /> : null}
+			{!thumb && dr.flash > 0.02 ? <AbsoluteFill style={{backgroundColor: shot.drama?.flashColor ?? '#FFFFFF', opacity: dr.flash}} /> : null}
 			{!thumb && dr.bars > 0.01 ? (
 				<>
 					<div style={{position: 'absolute', left: 0, right: 0, top: 0, height: `${(6.5 * dr.bars).toFixed(2)}%`, background: '#000'}} />

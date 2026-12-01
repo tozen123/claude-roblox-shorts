@@ -13,7 +13,7 @@ import {beamTexture, glowTexture} from './textures';
  * origin facing +Z; the camera looks toward -Z, so set dressing lives at z < -3 or |x| > 7.
  */
 
-type P = {lighting: Lighting; t: number};
+type P = {lighting: Lighting; t: number; opts?: Record<string, unknown>};
 export const EXTRA_ENVS = ['classroom', 'beach', 'underwater', 'forest', 'cliff', 'museum', 'frozen_lake', 'rooftop', 'stage'] as const;
 export type ExtraEnv = (typeof EXTRA_ENVS)[number];
 
@@ -92,21 +92,49 @@ const Classroom: React.FC<P> = ({lighting, t}) => {
 };
 
 /* ------------------------------------------------------------------ beach */
-const Beach: React.FC<P> = ({lighting, t}) => {
+const Beach: React.FC<P> = ({lighting, t, opts}) => {
 	const P_ = PALETTES[lighting];
 	const sea = isDark(lighting) ? '#1D3F6E' : lighting === 'golden' ? '#3F8FB8' : '#2FA8D8';
+	// set "baseOpts": {"seaLevel": 1.5, "seaOpacity": 0.5, "omit": ["hut", "pier"]}: a see-through sea people can wade in
+	const L = Number(opts?.seaLevel ?? 0);
+	const op = Number(opts?.seaOpacity ?? 0.5);
+	const omit = (opts?.omit as string[] | undefined) ?? [];
+	const deep = L > 0.1;
+	const SHORE = -4.6;
+	const FLAT = -8.5;
+	const slope = Math.hypot(FLAT - SHORE, L);
+	const yAt = (z: number) => (!deep ? 0.1 : z <= FLAT ? L + 0.05 : 0.06 + ((SHORE - z) / (SHORE - FLAT)) * L);
 	return (
 		<group>
 			<Ground color={isDark(lighting) ? '#9C8F70' : '#F2DCA0'} surface="sand" />
-			{/* the sea, with rolling wave lines */}
-			<mesh position={[0, 0.05, -40]} rotation={[-Math.PI / 2, 0, 0]}>
-				<planeGeometry args={[300, 70]} />
-				<meshStandardMaterial color={sea} roughness={0.15} metalness={0.2} />
-			</mesh>
+			{deep ? (
+				<group>
+					{/* the seabed, seen through the water */}
+					<mesh position={[0, 0.02, -40 + (SHORE + 5) / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+						<planeGeometry args={[300, 70 + Math.abs(SHORE + 5)]} />
+						<meshStandardMaterial color={isDark(lighting) ? '#3E6A73' : '#8FC9C2'} roughness={0.9} />
+					</mesh>
+					{/* the shelf sloping into the water, then the open sea: translucent, people wade in it */}
+					<mesh position={[0, L / 2 + 0.06, (SHORE + FLAT) / 2]} rotation={[-Math.PI / 2 + Math.atan2(L, SHORE - FLAT), 0, 0]} renderOrder={2}>
+						<planeGeometry args={[300, slope]} />
+						<meshStandardMaterial color={sea} roughness={0.1} metalness={0.15} transparent opacity={op} depthWrite={false} />
+					</mesh>
+					<mesh position={[0, L + 0.05, FLAT - 35]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+						<planeGeometry args={[300, 70]} />
+						<meshStandardMaterial color={sea} roughness={0.1} metalness={0.15} transparent opacity={op} depthWrite={false} />
+					</mesh>
+				</group>
+			) : (
+				<mesh position={[0, 0.05, -40]} rotation={[-Math.PI / 2, 0, 0]}>
+					<planeGeometry args={[300, 70]} />
+					<meshStandardMaterial color={sea} roughness={0.15} metalness={0.2} />
+				</mesh>
+			)}
 			{[0, 1, 2, 3].map((i) => {
 				const k = (t * 0.25 + i / 4) % 1;
+				const z = -6 - (1 - k) * 22;
 				return (
-					<Box key={i} size={[120, 0.06, 0.5 + k * 0.4]} color="#FFFFFF" opacity={0.75 * (1 - k)} position={[0, 0.1, -6 - (1 - k) * 22]} r={0.02} cast={false} />
+					<Box key={i} size={[120, 0.06, 0.5 + k * 0.4]} color="#FFFFFF" opacity={0.75 * (1 - k)} position={[0, yAt(z), z]} r={0.02} cast={false} />
 				);
 			})}
 			<Box size={[120, 0.04, 1.8]} color="#E2C98D" position={[0, 0.03, -4.5]} r={0.01} cast={false} />
@@ -117,14 +145,14 @@ const Beach: React.FC<P> = ({lighting, t}) => {
 					<Box size={[16.5, 1.2, 30.5]} color={P_.grass} position={[0, 14.2, 0]} r={0.5} />
 				</group>
 			))}
-			<group position={[9, 0, -10]}>
+			{omit.includes('pier') ? null : <group position={[9, 0, -10]}>
 				{Array.from({length: 7}, (_, i) => (
 					<Box key={i} size={[2.4, 0.2, 1.4]} color="#9A6B43" position={[0, 1.2, -i * 1.5]} r={0.03} />
 				))}
 				{Array.from({length: 4}, (_, i) => (
 					<Box key={i} size={[0.3, 2.4, 0.3]} color="#7A4B2A" position={[i % 2 ? 1 : -1, 0.2, -i * 3]} r={0.05} />
 				))}
-			</group>
+			</group>}
 			{[[-9, -6], [-13, -2], [12, -1]].map(([x, z], i) => (
 				<group key={i} position={[x, 0, z]} rotation={[0, 0, Math.sin(t * 0.8 + i) * 0.03]}>
 					{Array.from({length: 6}, (_, k) => (
@@ -135,14 +163,14 @@ const Beach: React.FC<P> = ({lighting, t}) => {
 					))}
 				</group>
 			))}
-			<group position={[-6, 0, -12]}>
+			{omit.includes('hut') ? null : <group position={[-6, 0, -12]}>
 				<Box size={[4, 2.6, 3]} color="#E8C27A" position={[0, 1.3, 0]} r={0.08} />
 				<mesh position={[0, 3.6, 0]} rotation={[0, Math.PI / 4, 0]}>
 					<coneGeometry args={[3.4, 2, 4]} />
 					<meshStandardMaterial color="#B5503B" flatShading />
 				</mesh>
-			</group>
-			{[[4, 3, '#EF476F'], [-3.5, 4.5, '#FFD166']].map(([x, z, c], i) => (
+			</group>}
+			{omit.includes('umbrellas') ? null : [[4, 3, '#EF476F'], [-3.5, 4.5, '#FFD166']].map(([x, z, c], i) => (
 				<group key={i} position={[x as number, 0, z as number]}>
 					<Box size={[0.08, 2.6, 0.08]} color="#DDDDDD" position={[0, 1.3, 0]} r={0.02} />
 					<mesh position={[0, 2.7, 0]}>

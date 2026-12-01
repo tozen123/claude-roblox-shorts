@@ -1,9 +1,17 @@
+import {DigitalClock, ClockTower} from './Horror';
+import {Waterfall, Avalanche} from './Nature2';
 import React, {useMemo} from 'react';
 import type {Lighting} from '../types/storyboard';
 import {surfaceTexture} from './surfaces';
 import {seeded} from '../types/storyboard';
 import {Box, PALETTES} from './common';
 import {Fire} from './Elemental';
+import {Lava, LavaStreams} from './Lava';
+import {BreakingWave} from './Wave';
+import {FerrisWheel, StreetSign} from './Rides';
+import {BikeModel} from './Bike';
+import {Piano} from './BlockyCharacter';
+import {CoalSack, Note, Present, Reindeer, Sleigh, Snowman, Wreath, XmasTree} from './Xmas';
 import {Bench, Ground, House, Lamp, Tree} from './Environments';
 import {Environment} from './Environments';
 import {Backdrop, Balloons, Building, Bunting, Bush, Car, GrassField, Glow, Stall, StringLights, isDark, type V3} from './Scenery';
@@ -43,7 +51,9 @@ export type SetElement = {
 	breakOn?: string;
 	breakAt?: number;
 	/** 'drift' (default: drop to the water line and float off) or 'sink' (slide down and sink into the ground — earth sliding off a waking giant) */
-	breakMode?: 'drift' | 'sink';
+	breakMode?: 'drift' | 'sink' | 'burst';
+	/** burst: the point [x, z] the pieces are thrown away from (default: straight up and out at random) */
+	burstFrom?: number[];
 	/** gates / doors: swing open on a word ("swingOn", resolved to swingAt) by `swing` radians about the `hinge` edge; slam shut on "closeOn" */
 	swingOn?: string;
 	swingAt?: number;
@@ -55,9 +65,46 @@ export type SetElement = {
 	closeTime?: number;
 	/** [x, z] pivot shared by every part of one gate leaf (planks + studs + bars swing together); default: this piece's own hinge edge */
 	hingeAt?: [number, number];
+	/** mountain (volcano): N glowing lava streams down its face (toward +z); "lavaOn" word -> lavaAt (hidden before) */
+	lava?: number;
+	lavaOn?: string;
+	lavaAt?: number;
+	/** mountain: false = no snow cap (a volcano, a desert peak) */
+	snow?: boolean;
+	/** a piece that moves on a word ("moveOn" -> moveAt): from its spot to moveTo [x, y, z] over moveTime s,
+	 * spinning (rad) and bouncing (height of the first hop): a rock rolling into a crack, a ball, a barrel */
+	moveOn?: string;
+	moveAt?: number;
+	moveTo?: [number, number, number];
+	moveTime?: number;
+	spin?: number;
+	bounce?: number;
+	/** multi-step moves: [{on, to: [x, y, z], time, spin, bounce}] (lifted overhead, then thrown aside); "on" -> at */
+	moves?: {on?: string; at?: number; to: [number, number, number]; time?: number; spin?: number; bounce?: number}[];
+	/** street_sign: cross-street blade, and the new name the main blade flips to on "swapOn" (-> swapAt) */
+	text2?: string;
+	textTo?: string;
+	swapOn?: string;
+	swapAt?: number;
+	/** ferris_wheel: hub height (default 10.8); bike: parked with a kickstand + basket */
+	hub?: number;
+	basket?: boolean;
+	/** Christmas dressing on house / house_row (snowy roof, eave lights, wreath) and tree / tree_row (snow caps) */
+	xmas?: boolean;
+	/** sleigh: number of reindeer (default 4), galloping when `fly` */
+	team?: number;
+	fly?: boolean;
+	/** gone from this word ("hideOn" -> hideAt) */
+	hideOn?: string;
+	hideAt?: number;
+	/** hidden until this word ("showOn" -> showAt) */
+	showOn?: string;
+	showAt?: number;
 };
 export type SetSpec = {
 	base?: string;
+	/** options for the base set, e.g. beach: {seaLevel: 1.5, seaOpacity: 0.5, omit: ['hut', 'pier']} */
+	baseOpts?: Record<string, unknown>;
 	ground?: {color?: string; type?: string; size?: number};
 	backdrop?: boolean;
 	grass?: boolean;
@@ -137,7 +184,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 				</group>
 			);
 		case 'house':
-			return <House position={p} rotY={rot} seed={seed} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} />;
+			return <House position={p} rotY={rot} seed={seed} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} xmas={e.xmas} t={t} />;
 		case 'house_row':
 		case 'tree_row':
 		case 'lamp_row':
@@ -151,8 +198,8 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 					{Array.from({length: n}, (_, k) => {
 						const u = n === 1 ? 0.5 : k / (n - 1);
 						const q: V3 = [a[0] + (b[0] - a[0]) * u, 0, a[2] + (b[2] - a[2]) * u];
-						if (e.kind === 'house_row') return <House key={k} position={q} rotY={rot} seed={seed + k} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} />;
-						if (e.kind === 'tree_row') return <Tree key={k} position={q} seed={seed + k} scale={sc * 1.3} lighting={lighting} t={t} />;
+						if (e.kind === 'house_row') return <House key={k} position={q} rotY={rot} seed={seed + k} lighting={lighting} scale={sc * 1.3} lightsOff={e.lit === false} xmas={e.xmas} t={t} />;
+						if (e.kind === 'tree_row') return <Tree key={k} position={q} seed={seed + k} scale={sc * 1.3} lighting={lighting} t={t} snow={e.xmas} />;
 						if (e.kind === 'lamp_row') return <Lamp key={k} position={q} lighting={lighting} t={t} />;
 						return <Box key={k} size={[0.2, 1.0 * sc, 0.12]} color={e.color ?? '#FFFFFF'} position={[q[0], 0.5 * sc, q[2]]} rotation={[0, ang + Math.PI / 2, 0]} r={0.03} />;
 					})}
@@ -163,7 +210,7 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			);
 		}
 		case 'tree':
-			return <Tree position={p} seed={seed} scale={sc * 1.3} lighting={lighting} t={t} />;
+			return <Tree position={p} seed={seed} scale={sc * 1.3} lighting={lighting} t={t} snow={e.xmas} />;
 		case 'forest': {
 			const r = seeded(seed);
 			const R = e.radius ?? 12;
@@ -335,8 +382,8 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			const r = e.radius ?? 25;
 			const rock = e.color ?? '#7C8494';
 			const skirt = e.color2 ?? '#5E9A4E';
-			const snow = h >= 34;
-			const rt = surfaceTexture('stone', rock, 4, 3);
+			const snow = h >= 34 && e.snow !== false; // a volcano / desert peak: "snow": false
+			const rt = surfaceTexture(e.texture ?? 'stone', rock, 4, 3); // "basalt" for a volcano
 			const gt = surfaceTexture('grass', skirt, 6, 2);
 			const sk = (seed % 7) / 7;
 			return (
@@ -345,6 +392,12 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 						<coneGeometry args={[r, h, 9]} />
 						<meshStandardMaterial color={rt ? '#FFFFFF' : rock} map={rt ?? undefined} flatShading roughness={0.95} />
 					</mesh>
+					{e.lava ? (
+						// u = 0.5 of a cone faces -z in its own frame; turn it so the streams face +z (the camera side)
+						<group rotation={[0, Math.PI - sk * 3, 0]}>
+							<LavaStreams r={r} h={h} n={e.lava} seed={seed} t={t} at={e.lavaAt} segments={9} />
+						</group>
+					) : null}
 					<mesh position={[r * 0.45, h * 0.33, r * 0.2]}>
 						<coneGeometry args={[r * 0.62, h * 0.66, 8]} />
 						<meshStandardMaterial color={rt ? '#E8E8E8' : rock} map={rt ?? undefined} flatShading roughness={0.95} />
@@ -398,12 +451,109 @@ const Element: React.FC<{e: SetElement; t: number; lighting: Lighting; i: number
 			const hh = e.height ?? 4;
 			return <StringLights segments={[[[a[0], hh, a[2]], [b[0], hh, b[2]]]]} lighting={lighting} t={t} force />;
 		}
+		case 'wave': // a breaking, curling wave with a foam lip and spray (never a box); size [length, height]
+			return (
+				<group position={p} rotation={[0, rot, 0]}>
+					<BreakingWave size={e.size ?? [40, 5]} t={t} color={e.color} />
+				</group>
+			);
+		case 'lava': // molten flow: lumpy edge, crust plates over glowing cracks, bubbles, heat light (never a box)
+			if (e.to && e.to.length === 3 && p.length === 3) {
+				// a flow pouring from `at` down to `to` (a volcano flank): one tilted tongue, not stepped slabs
+				const dx = e.to[0] - p[0];
+				const dy = e.to[1] - p[1];
+				const dz = e.to[2] - p[2];
+				const hz = Math.hypot(dx, dz);
+				const len = Math.hypot(hz, dy);
+				const sz = e.size ?? [7, 1, 0];
+				return (
+					<group position={[(p[0] + e.to[0]) / 2, (p[1] + e.to[1]) / 2, (p[2] + e.to[2]) / 2]} rotation={[Math.atan2(-dy, hz), Math.atan2(dx, dz), 0, 'YXZ']}>
+						<Lava size={[sz[0], sz[1] || 1, len + 2]} t={t} seed={seed} color={e.color} flow={0.25} />
+					</group>
+				);
+			}
+			return (
+				<group position={p} rotation={[0, rot, 0]}>
+					<Lava size={e.size ?? [8, 0.35, 8]} t={t} seed={seed} color={e.color} />
+				</group>
+			);
 		case 'glow':
 			return <Glow position={[p[0], p[1] || 2, p[2]]} color={e.color ?? '#FFD36B'} size={e.radius ?? 3} opacity={0.6} />;
 		case 'light':
 			return <pointLight position={[p[0], p[1] || 4, p[2]]} color={e.color ?? '#FFE2B0'} intensity={(e.scale ?? 1) * 20} distance={e.radius ?? 18} decay={1.6} />;
 		case 'grass':
 			return <GrassField lighting={lighting} seed={seed} count={e.count ?? 200} x={[p[0] - (e.radius ?? 15), p[0] + (e.radius ?? 15)]} z={[p[2] - (e.radius ?? 15), p[2] + (e.radius ?? 15)]} />;
+		case 'glass': {
+			// a see-through window pane (look INTO a lit room from outside): faint tint, a sheen, two
+			// soft diagonal glints; size = [width, height, thickness], `at` = bottom centre
+			const gs = e.size ?? [2, 2, 0.05];
+			return (
+				<group position={[p[0], p[1] + gs[1] / 2, p[2]]} rotation={[0, rot, 0]}>
+					<mesh renderOrder={5}>
+						<boxGeometry args={[gs[0], gs[1], Math.max(0.02, gs[2] ?? 0.05)]} />
+						<meshPhysicalMaterial color={e.color ?? '#CFE8FF'} transparent opacity={0.14} roughness={0.04} metalness={0.1} clearcoat={1} depthWrite={false} />
+					</mesh>
+					{[-0.18, 0.12].map((o, k) => (
+						<mesh key={k} position={[o * gs[0], 0.05 * gs[1], (gs[2] ?? 0.05) / 2 + 0.006]} rotation={[0, 0, 0.75]} renderOrder={6}>
+							<planeGeometry args={[0.09 + k * 0.08, gs[1] * 0.9]} />
+							<meshBasicMaterial color="#FFFFFF" transparent opacity={0.08} depthWrite={false} />
+						</mesh>
+					))}
+				</group>
+			);
+		}
+		case 'note':
+			return <Note position={[p[0], p[1] || 1.5, p[2]]} rotY={rot} tilt={e.height ?? 0} text={e.text ?? ''} size={sc} t={t} />;
+		case 'xmas_tree':
+			return <XmasTree position={p} scale={sc} t={t} lighting={lighting} seed={seed} />;
+		case 'sleigh':
+			return (
+				<group position={p} rotation={[0, rot, 0]} scale={sc}>
+					<Sleigh t={t} fly={e.fly} team={e.team ?? 4} lighting={lighting} />
+				</group>
+			);
+		case 'reindeer':
+			return <Reindeer position={p} rotY={rot} t={t} fly={e.fly} seed={seed} />;
+		case 'present':
+			return <Present position={p} rotY={rot} color={e.color} ribbon={e.color2} size={(e.scale ?? 1) * 0.6} />;
+		case 'coal_sack':
+			return <CoalSack position={p} rotY={rot} />;
+		case 'snowman':
+			return <Snowman position={p} rotY={rot} t={t} />;
+		case 'wreath':
+			return (
+				<group rotation={[0, rot, 0]}>
+					<Wreath position={p} />
+				</group>
+			);
+		case 'piano':
+			return (
+				<group position={p} rotation={[0, rot, 0]} scale={sc}>
+					<Piano />
+				</group>
+			);
+		case 'ferris_wheel':
+			return <FerrisWheel position={p} rotY={rot} hub={e.hub ?? 10.8} radius={e.radius ?? 8} count={e.count ?? 10} spin={e.spin ?? 0} color={e.color} t={t} lighting={lighting} />;
+		case 'clock':
+			return <DigitalClock position={p} rotY={rot} text={e.text ?? '1:58'} textTo={e.textTo} swapAt={e.swapAt} color={e.color} scale={sc} t={t} />;
+		case 'waterfall':
+			return <Waterfall position={p} rotY={rot} width={e.width ?? 8} height={e.height ?? 14} t={t} />;
+		case 'avalanche': {
+			// from `at` to `to` ([x, y, z] or [x, z]); starts on showOn (-> showAt), takes moveTime s; size[1] = depth
+			const a = xz(e.at);
+			const b = xz(e.to ?? [a[0], a[2] + 40]);
+			return <Avalanche from={a} to={b} width={e.width ?? 60} depth={e.size?.[1] ?? 7} start={e.showAt ?? 0} dur={e.moveTime ?? 4} t={t} />;
+		}
+		case 'clock_tower':
+			return <ClockTower position={p} rotY={rot} text={e.text ?? '9:10'} textTo={e.textTo} swapAt={e.swapAt} scale={sc} t={t} dark={lighting === 'night' || lighting === 'storm'} />;
+		case 'street_sign':
+			return <StreetSign position={p} rotY={rot} text={e.text ?? 'MAIN ST'} text2={e.text2} textTo={e.textTo} swapAt={e.swapAt} color={e.color} t={t} />;
+		case 'bike':
+			return (
+				<group position={p} rotation={[0, rot, 0]} scale={sc}>
+					<BikeModel t={t} color={e.color ?? '#D7263D'} parked basket={e.basket} />
+				</group>
+			);
 		case 'sign':
 			return (
 				<group position={p} rotation={[0, rot, 0]}>
@@ -422,10 +572,53 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 	const els = useMemo(() => spec.elements ?? [], [spec]);
 	return (
 		<group>
-			{spec.base ? <Environment env={spec.base as never} lighting={lighting} t={t} /> : <Ground color={gcol} size={spec.ground?.size ?? 320} surface={GROUND_SURFACE[spec.ground?.type ?? 'grass'] ?? 'ground'} />}
+			{spec.base ? <Environment env={spec.base as never} lighting={lighting} t={t} opts={spec.baseOpts} /> : <Ground color={gcol} size={spec.ground?.size ?? 320} surface={GROUND_SURFACE[spec.ground?.type ?? 'grass'] ?? 'ground'} />}
 			{!spec.base && spec.backdrop !== false && !spec.interior ? <Backdrop lighting={lighting} seed={7} /> : null}
 			{!spec.base && spec.grass && (spec.ground?.type ?? 'grass') === 'grass' ? <GrassField lighting={lighting} seed={5} count={300} x={[-35, 35]} z={[-35, 20]} /> : null}
 			{els.map((e, i) => {
+				if (e.showAt !== undefined && t < e.showAt) return null;
+				if (e.hideAt !== undefined && t >= e.hideAt) return null;
+				if (e.moves && e.moves.some((m) => m.at !== undefined)) {
+					const at0 = e.at ?? [0, 0];
+					const p0: [number, number, number] = at0.length === 3 ? [at0[0], at0[1], at0[2]] : [at0[0], 0, at0[1]];
+					let cur: [number, number, number] = [p0[0], p0[1], p0[2]];
+					let spin = 0;
+					let hop = 0;
+					for (const m of e.moves) {
+						if (m.at === undefined || t < m.at) break;
+						const k = Math.max(0, Math.min(1, (t - m.at) / (m.time ?? 0.6)));
+						const ek = 1 - (1 - k) * (1 - k);
+						const from = cur;
+						cur = [from[0] + (m.to[0] - from[0]) * ek, from[1] + (m.to[1] - from[1]) * ek, from[2] + (m.to[2] - from[2]) * ek];
+						spin += (m.spin ?? 0) * ek;
+						hop = (m.bounce ?? 0) * Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k);
+						if (k < 1) break;
+						cur = [m.to[0], m.to[1], m.to[2]];
+					}
+					return (
+						<group key={i} position={[cur[0], cur[1] + hop, cur[2]]} rotation={[spin, 0, spin * 0.3]}>
+							<group position={[-p0[0], -p0[1], -p0[2]]}>
+								<Element e={e} t={t} lighting={lighting} i={i} />
+							</group>
+						</group>
+					);
+				}
+				if (e.moveAt !== undefined && e.moveTo) {
+					const at0 = e.at ?? [0, 0];
+					const p0: [number, number, number] = at0.length === 3 ? [at0[0], at0[1], at0[2]] : [at0[0], 0, at0[1]];
+					const k = Math.max(0, Math.min(1, (t - e.moveAt) / (e.moveTime ?? 1.2)));
+					const ek = 1 - (1 - k) * (1 - k);
+					const hop = (e.bounce ?? 0) * Math.abs(Math.sin(k * Math.PI * 3)) * (1 - k);
+					const d: [number, number, number] = [(e.moveTo[0] - p0[0]) * ek, (e.moveTo[1] - p0[1]) * ek + hop, (e.moveTo[2] - p0[2]) * ek];
+					const sp = (e.spin ?? 0) * ek;
+					return (
+						<group key={i} position={[p0[0] + d[0], p0[1] + d[1], p0[2] + d[2]]} rotation={[sp, 0, sp * 0.3]}>
+							<group position={[-p0[0], -p0[1], -p0[2]]}>
+								<Element e={e} t={t} lighting={lighting} i={i} />
+							</group>
+						</group>
+					);
+				}
 				if (e.swingAt !== undefined) {
 					// hinge at one edge of the piece (in its own rotation), swing open / slam shut about it
 					const w = (e.size ?? [1])[0] / 2;
@@ -460,6 +653,31 @@ export const CustomSet: React.FC<{spec: SetSpec; t: number; lighting: Lighting}>
 				const px = at[0] ?? 0;
 				const pz = at[at.length - 1] ?? 0;
 				const py = at.length === 3 ? at[1] : 0;
+				if (e.breakMode === 'burst') {
+					// smashed from below: thrown up and out, tumbling, then landing and lying on the ground (never vanishing)
+					const kb = Math.max(0, t - e.breakAt - h * 0.08);
+					const from = e.burstFrom ?? [px + Math.sin(i * 3.1), pz + Math.cos(i * 2.3)];
+					let dx = px - (from[0] ?? 0);
+					let dz = pz - (from[from.length - 1] ?? 0);
+					const dl = Math.hypot(dx, dz) || 1;
+					dx /= dl;
+					dz /= dl;
+					const vy = 5.5 + h * 3.5;
+					const vh = 2.2 + h * 2.4;
+					const rest = e.kind === 'box' ? 0.02 : 0.12 + (e.size?.[1] ?? 0.3) / 2; // boxes stand on their base
+					const g = 16;
+					const land = (vy + Math.sqrt(vy * vy + 2 * g * Math.max(0, py - rest))) / g; // when it reaches the ground
+					const kk = Math.min(kb, land);
+					const y = py + vy * kk - (g / 2) * kk * kk;
+					const spin = Math.min(kb, land) * (3 + h * 4);
+					return (
+						<group key={i} position={[px + dx * vh * kk, y, pz + dz * vh * kk]} rotation={kb >= land ? [(h - 0.5) * 0.3, spin * 0.3, (h - 0.5) * 0.4] : [spin * (h - 0.4), spin * 0.3, spin * 0.7]}>
+							<group position={[-px, -py, -pz]}>
+								<Element e={e} t={t} lighting={lighting} i={i} />
+							</group>
+						</group>
+					);
+				}
 				if (e.breakMode === 'sink') {
 					// earth sliding off: tilt away, slide down and sink below the ground
 					const kk = Math.min(1, k / 1.4);

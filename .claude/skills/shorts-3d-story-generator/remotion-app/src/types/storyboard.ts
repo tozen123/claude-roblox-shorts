@@ -58,6 +58,9 @@ export const EXPRESSIONS = [
 export const SKY_EMOTIONS = ['smiling', 'worried', 'frowning', 'crying'] as const;
 export const ANIMS = [
 	'idle',
+	'carry',
+	'shovel',
+	'trudge',
 	'walk',
 	'run',
 	'float',
@@ -158,6 +161,8 @@ export const characterSchema = z.object({
 	hairStyle: z.enum(['short', 'long', 'spiky', 'bun', 'cap', 'hood', 'bald', 'ponytail', 'curly', 'mohawk']).default('short'),
 	/** a pet instead of a person (three/Pet.tsx, src/assets/pets.json): species + breed preset + overrides */
 	species: z.enum(['dog', 'cat', 'parrot']).optional(),
+	/** a monster body instead of an R6 person (three/Nightmare.tsx): tall thin black humanoid, glowing eyes, wide grin */
+	monster: z.enum(['nightmare']).optional(),
 	breed: z.string().optional(),
 	fur: z.string().optional(),
 	fur2: z.string().optional(),
@@ -199,7 +204,7 @@ export const actorSchema = z.object({
 	/** a built-in expression (src/assets/faces.json) or one defined in storyboard.expressions */
 	expression: z.string().default('neutral'),
 	tag: tagSchema.optional(),
-	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'ball', 'bike', 'bell', 'none']).default('none'),
+	prop: z.enum(['phone', 'treat', 'car', 'jar', 'backpack', 'cup', 'umbrella', 'pan', 'sword', 'spear', 'hammer', 'bow', 'shield', 'lantern', 'ball', 'bike', 'bell', 'piano', 'sleigh', 'present', 'letter', 'shovel', 'sack', 'none']).default('none'),
 	/** the prop is only held between these absolute times (hand-offs between characters) */
 	propFrom: z.number().optional(),
 	propUntil: z.number().optional(),
@@ -207,6 +212,8 @@ export const actorSchema = z.object({
 	lookAt: z.string().optional(),
 	/** hand contact with another character: the arm(s) aim at a contact point on the partner and stop at its surface */
 	/** hands on a partner (`to` + `point`) or on a fixed floor-relative world point (`at`: a giant's arm resting on the grass) */
+	/** a statue / mannequin: completely frozen (no breathing, blinking, idle sway or anim cycle) */
+	still: z.boolean().optional(),
 	reach: z.object({to: z.string().optional(), at: vec3.optional(), point: z.enum(['mid', 'mid_high', 'give', 'shoulder', 'chest', 'back', 'arm']).default('arm'), hand: z.enum(['L', 'R', 'both']).default('both')}).optional(),
 	/** expression changes at exact word times */
 	exprTimeline: z.array(z.object({t: z.number(), e: z.string()})).optional(),
@@ -214,13 +221,21 @@ export const actorSchema = z.object({
 	talk: z.array(z.tuple([z.number(), z.number()])).optional(),
 	/** a sequence of actions inside one shot: each entry switches the anim (and restarts its clock) at t */
 	animTimeline: z.array(z.object({t: z.number(), anim: z.enum(ANIMS)})).optional(),
+	/** absolute hit times (from "beatSfx"): a punch lands exactly on each one, alternating fists */
+	beats: z.array(z.number()).optional(),
+	/** extra accessories worn in this shot only (e.g. 'teeth' = shiny new dentures) */
+	wear: z.array(z.string()).optional(),
 	/** absolute time the current (one-shot) anim started; poses are timed from it */
 	animStart: z.number().optional(),
 	/** absolute-time motion (supersedes pos/to interpolation): ease 'inout' | 'in' (gravity) | 'out' | 'linear' */
 	path: z.object({from: vec3, to: vec3, start: z.number(), end: z.number(), ease: z.string().default('inout')}).optional(),
 	/** entrance: the actor appears at `appearAt` via a portal / poof (scales in) */
-	appear: z.enum(['portal', 'poof', 'none']).default('none'),
+	appear: z.enum(['portal', 'poof', 'stretch', 'none']).default('none'),
 	appearAt: z.number().optional(),
+	/** the actor is gone from this time on (the other half of a transformation) */
+	vanishAt: z.number().optional(),
+	/** turns to stone from this time: a grey crust climbs from the feet to the head (2.4 s), then the pose locks */
+	stoneAt: z.number().optional(),
 	/** effect held in both hands (fire fists, ice hands, sparks) */
 	handFx: z.enum(['fire', 'ice', 'zap', 'glow', 'none']).default('none'),
 	frozen: z.boolean().default(false),
@@ -245,6 +260,10 @@ export const cameraSchema = z.object({
 	lookScale: z.number().optional(),
 	/** a moving take: 'orbit' sweeps around the subject, 'push' dollies in through the shot */
 	move: z.enum(['orbit', 'push', 'none']).optional(),
+	/** an authored camera: exact position (`at`), look point (`aim`) and field of view; it creeps 12% toward the aim */
+	at: vec3.optional(),
+	aim: vec3.optional(),
+	fov: z.number().optional(),
 });
 
 export const propSchema = z.object({
@@ -265,6 +284,10 @@ export const fxSchema = z.object({
 	start: z.number().optional(),
 	end: z.number().optional(),
 	color: z.string().optional(),
+	/** debris: 'stone' (irregular grey chunks + grey dust: walls, dams, rock) or 'wood' (planks) */
+	material: z.enum(['stone', 'wood']).optional(),
+	/** splash: also float broken planks (a bridge falling into water); off by default */
+	planks: z.boolean().optional(),
 });
 
 export const uiSchema = z.discriminatedUnion('type', [
@@ -320,7 +343,7 @@ export const shotSchema = z.object({
 	/** background-life density 0..1 (0 for lonely / intimate moments) */
 	life: z.number().default(1),
 	/** a dramatic moment (three/drama.ts): kind + the absolute time of the dramatic beat */
-	drama: z.object({kind: z.enum(['impact', 'shock', 'reveal', 'loss', 'chase']), at: z.number(), level: z.number().default(1),
+	drama: z.object({kind: z.enum(['impact', 'shock', 'reveal', 'loss', 'chase']), at: z.number(), level: z.number().default(1), flashColor: z.string().optional(),
 		/** world speed through the hit (0.35 = slow motion); camera, sound and captions keep real time */
 		slowmo: z.number().optional()}).optional(),
 });

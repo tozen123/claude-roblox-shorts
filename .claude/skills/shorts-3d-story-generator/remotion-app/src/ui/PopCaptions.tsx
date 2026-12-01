@@ -37,7 +37,7 @@ export const PopCaptions: React.FC<{
 	const maxW = width * style.maxWidthPct;
 	const est = cur.words.reduce((a, w) => a + w.text.length * 0.72 * style.fontSize * (w.emph ? 1.28 : 1), 0) +
 		Math.max(0, cur.words.length - 1) * 0.28 * style.fontSize;
-	const fontSize = style.fontSize * Math.min(1, maxW / Math.max(1, est));
+	const fontSize = style.fontSize * Math.min(1, maxW / 1.12 / Math.max(1, est)); // room for the pop overshoot (x1.12)
 	return (
 		<div
 			style={{

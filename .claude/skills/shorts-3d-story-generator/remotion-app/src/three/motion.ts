@@ -24,7 +24,7 @@ export const actorPos = (a: Actor, t: number, p: number): Vec3 => {
 
 /** Entrance scale 0..1 (portal / poof appearances). */
 export const appearScale = (a: Actor, t: number): number => {
-	if (!a.appear || a.appear === 'none' || a.appearAt === undefined) return 1;
+	if (!a.appear || a.appear === 'none' || a.appear === 'stretch' || a.appearAt === undefined) return 1;
 	const k = (t - a.appearAt) / 0.45;
 	if (k <= 0) return 0;
 	if (k >= 1) return 1;

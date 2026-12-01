@@ -305,7 +305,7 @@ export const SplashFx: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 		<group>
 			<Splash at={at} age={age} size={1.7} seed={3} />
 			<Splash at={[at[0] + 0.8, at[1], at[2] + 0.4]} age={age - 0.18} size={1.2} seed={9} />
-			{Array.from({length: 5}, (_, i) => {
+			{Array.from({length: fx.planks ? 5 : 0}, (_, i) => {
 				const k = Math.max(0, age - 0.1 * i);
 				const x = at[0] - 0.8 + i * 0.4 + k * (1.6 + hash(i) * 0.8);
 				const bob = Math.sin(k * 3 + i) * 0.08;

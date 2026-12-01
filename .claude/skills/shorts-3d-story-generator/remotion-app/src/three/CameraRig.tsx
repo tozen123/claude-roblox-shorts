@@ -50,7 +50,14 @@ export const cameraState = (cam: CameraSpec, localT: number, dur: number, t: num
 	let look: Vec3;
 	let fov: number;
 
-	if (cam.preset === 'over_the_shoulder' && cam.target) {
+	if (cam.at && cam.aim) {
+		const a = cam.at;
+		const b = cam.aim;
+		const k = 0.12 * p;
+		pos = [a[0] + (b[0] - a[0]) * k, a[1] + floorY + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+		look = [b[0], b[1] + floorY, b[2]];
+		fov = cam.fov ?? 40;
+	} else 	if (cam.preset === 'over_the_shoulder' && cam.target) {
 		const b: Vec3 = [cam.target[0], cam.target[1] + floorY, cam.target[2]];
 		const dx = b[0] - f[0];
 		const dz = b[2] - f[2];

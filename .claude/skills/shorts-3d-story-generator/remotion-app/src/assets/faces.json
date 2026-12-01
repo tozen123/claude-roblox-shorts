@@ -1,329 +1,330 @@
 {
-  "_doc": "Reusable facial-expression assets. Each expression is a set of face-rig parameters (not an image): the renderer blends between them over time, blinks, moves the eyes, flaps the mouth while talking and adds the expression's own idle motion. Read by remotion-app/src/three/faces.ts and scripts/pipeline_common.py; add more with scripts/face_lab.py.",
-  "params": {
-    "eyeOpen": "0 closed .. 1 open",
-    "eyeScale": "eye size, 1 = normal",
-    "squint": "0..1 lower lid pushed up (smiling eyes)",
-    "lookY": "-1 up .. 1 down (rest gaze)",
-    "browIn": "inner brow offset px (+ down = angry, - up = sad/worried)",
-    "browOut": "outer brow offset px",
-    "browY": "whole-brow offset px (- raised)",
-    "mouthCurve": "-1 frown .. 1 smile",
-    "mouthOpen": "0 closed .. 1 wide open",
-    "mouthWidth": "0.5 small .. 1.4 wide",
-    "teeth": "0..1 show the top teeth (grin / gritted)",
-    "tongue": "0..1",
-    "blush": "0..1 cheek blush",
-    "tears": "0..1 tear streams",
-    "sweat": "0..1 sweat drop",
-    "sparkle": "0..1 star highlights in the eyes",
-    "heartEyes": "0..1 heart-shaped eyes"
+ "_doc": "Reusable facial-expression assets. Each expression is a set of face-rig parameters (not an image): the renderer blends between them over time, blinks, moves the eyes, flaps the mouth while talking and adds the expression's own idle motion. Read by remotion-app/src/three/faces.ts and scripts/pipeline_common.py; add more with scripts/face_lab.py.",
+ "params": {
+  "eyeOpen": "0 closed .. 1 open",
+  "eyeScale": "eye size, 1 = normal",
+  "squint": "0..1 lower lid pushed up (smiling eyes)",
+  "lookY": "-1 up .. 1 down (rest gaze)",
+  "browIn": "inner brow offset px (+ down = angry, - up = sad/worried)",
+  "browOut": "outer brow offset px",
+  "browY": "whole-brow offset px (- raised)",
+  "mouthCurve": "-1 frown .. 1 smile",
+  "mouthOpen": "0 closed .. 1 wide open",
+  "mouthWidth": "0.5 small .. 1.4 wide; up to 3.5 = an ear-to-ear grin (with teeth: two rows of separate teeth)",
+  "teeth": "0..1 show the top teeth (grin / gritted)",
+  "tongue": "0..1",
+  "blush": "0..1 cheek blush",
+  "tears": "0..1 tear streams",
+  "sweat": "0..1 sweat drop",
+  "sparkle": "0..1 star highlights in the eyes",
+  "heartEyes": "0..1 heart-shaped eyes",
+  "redEyes": "0..1 glowing red monster eyes (slit pupil, no highlights)"
+ },
+ "motion": {
+  "tremble": "mouth / pupil shiver amplitude (fear, sadness)",
+  "bounce": "rhythmic mouth open/close (laughing)",
+  "twitch": "brow twitch rate (anger)",
+  "pulse": "eye-size pulse (shock, love)",
+  "dart": "how often the eyes dart around (nervous)",
+  "flow": "tear flow speed"
+ },
+ "expressions": {
+  "neutral": {
+   "eyeOpen": 1,
+   "eyeScale": 1,
+   "browIn": 2,
+   "browOut": 2,
+   "mouthCurve": 0,
+   "mouthWidth": 0.9,
+   "motion": {
+    "dart": 0.2
+   }
   },
-  "motion": {
-    "tremble": "mouth / pupil shiver amplitude (fear, sadness)",
-    "bounce": "rhythmic mouth open/close (laughing)",
-    "twitch": "brow twitch rate (anger)",
-    "pulse": "eye-size pulse (shock, love)",
-    "dart": "how often the eyes dart around (nervous)",
-    "flow": "tear flow speed"
+  "happy": {
+   "eyeOpen": 1,
+   "eyeScale": 1,
+   "squint": 0.25,
+   "browIn": -2,
+   "browOut": 0,
+   "mouthCurve": 0.85,
+   "mouthWidth": 1.05,
+   "blush": 0.45
   },
-  "expressions": {
-    "neutral": {
-      "eyeOpen": 1,
-      "eyeScale": 1,
-      "browIn": 2,
-      "browOut": 2,
-      "mouthCurve": 0,
-      "mouthWidth": 0.9,
-      "motion": {
-        "dart": 0.2
-      }
-    },
-    "happy": {
-      "eyeOpen": 1,
-      "eyeScale": 1,
-      "squint": 0.25,
-      "browIn": -2,
-      "browOut": 0,
-      "mouthCurve": 0.85,
-      "mouthWidth": 1.05,
-      "blush": 0.45
-    },
-    "excited": {
-      "eyeOpen": 1,
-      "eyeScale": 1.18,
-      "browIn": -8,
-      "browOut": -6,
-      "browY": -4,
-      "mouthCurve": 1,
-      "mouthOpen": 0.75,
-      "mouthWidth": 1.15,
-      "tongue": 0.6,
-      "blush": 0.5,
-      "sparkle": 0.8,
-      "motion": {
-        "pulse": 0.35
-      }
-    },
-    "sad": {
-      "eyeOpen": 0.85,
-      "eyeScale": 1,
-      "lookY": 0.35,
-      "browIn": -12,
-      "browOut": 8,
-      "mouthCurve": -0.7,
-      "mouthWidth": 0.85,
-      "tears": 0.15,
-      "motion": {
-        "tremble": 0.25
-      }
-    },
-    "shocked": {
-      "eyeOpen": 1,
-      "eyeScale": 1.22,
-      "browIn": -14,
-      "browOut": -14,
-      "browY": -6,
-      "mouthCurve": 0,
-      "mouthOpen": 0.8,
-      "mouthWidth": 0.6,
-      "motion": {
-        "pulse": 0.5,
-        "tremble": 0.3
-      }
-    },
-    "crying": {
-      "eyeOpen": 0.08,
-      "eyeScale": 1,
-      "squint": 0.6,
-      "browIn": -14,
-      "browOut": 8,
-      "mouthCurve": -0.9,
-      "mouthOpen": 0.55,
-      "mouthWidth": 1.1,
-      "tears": 1,
-      "motion": {
-        "tremble": 0.6,
-        "bounce": 0.35,
-        "flow": 1
-      }
-    },
-    "angry": {
-      "eyeOpen": 0.82,
-      "eyeScale": 0.95,
-      "browIn": 16,
-      "browOut": -8,
-      "mouthCurve": -0.5,
-      "mouthWidth": 0.95,
-      "teeth": 0.0,
-      "motion": {
-        "twitch": 0.5
-      }
-    },
-    "worried": {
-      "eyeOpen": 0.95,
-      "eyeScale": 1.02,
-      "browIn": -12,
-      "browOut": 4,
-      "mouthCurve": -0.35,
-      "mouthWidth": 0.75,
-      "sweat": 0.7,
-      "motion": {
-        "dart": 0.8,
-        "tremble": 0.15
-      }
-    },
-    "determined": {
-      "eyeOpen": 0.78,
-      "eyeScale": 0.95,
-      "squint": 0.15,
-      "browIn": 12,
-      "browOut": -2,
-      "mouthCurve": -0.15,
-      "mouthWidth": 0.8,
-      "motion": {}
-    },
-    "scared": {
-      "eyeOpen": 1,
-      "eyeScale": 1.25,
-      "browIn": -16,
-      "browOut": -4,
-      "browY": -4,
-      "mouthCurve": -0.55,
-      "mouthOpen": 0.4,
-      "mouthWidth": 1.1,
-      "teeth": 0.7,
-      "sweat": 0.9,
-      "motion": {
-        "tremble": 0.7,
-        "dart": 1
-      }
-    },
-    "smug": {
-      "eyeOpen": 0.62,
-      "eyeScale": 0.95,
-      "squint": 0.3,
-      "browIn": 4,
-      "browOut": -10,
-      "mouthCurve": 0.55,
-      "mouthWidth": 0.85,
-      "motion": {}
-    },
-    "laughing": {
-      "eyeOpen": 0.1,
-      "eyeScale": 1,
-      "squint": 1,
-      "browIn": -6,
-      "browOut": -4,
-      "mouthCurve": 1,
-      "mouthOpen": 0.85,
-      "mouthWidth": 1.2,
-      "tongue": 0.7,
-      "blush": 0.6,
-      "motion": {
-        "bounce": 1
-      }
-    },
-    "love": {
-      "eyeOpen": 1,
-      "eyeScale": 1.1,
-      "browIn": -6,
-      "browOut": -4,
-      "mouthCurve": 0.9,
-      "mouthWidth": 0.9,
-      "blush": 0.9,
-      "heartEyes": 1,
-      "motion": {
-        "pulse": 0.6
-      }
-    },
-    "confused": {
-      "eyeOpen": 0.9,
-      "eyeScale": 1,
-      "browIn": 10,
-      "browOut": -12,
-      "mouthCurve": -0.2,
-      "mouthWidth": 0.7,
-      "motion": {
-        "dart": 0.5
-      }
-    },
-    "sleepy": {
-      "eyeOpen": 0.3,
-      "eyeScale": 1,
-      "lookY": 0.4,
-      "browIn": 4,
-      "browOut": 6,
-      "mouthCurve": 0,
-      "mouthOpen": 0.15,
-      "mouthWidth": 0.7,
-      "motion": {}
-    },
-    "embarrassed": {
-      "eyeOpen": 0.9,
-      "eyeScale": 0.95,
-      "lookY": 0.5,
-      "browIn": -8,
-      "browOut": 4,
-      "mouthCurve": 0.25,
-      "mouthWidth": 0.7,
-      "blush": 1,
-      "sweat": 0.5,
-      "motion": {
-        "dart": 0.6
-      }
-    },
-    "furious": {
-      "eyeOpen": 0.7,
-      "eyeScale": 0.9,
-      "browIn": 22,
-      "browOut": -10,
-      "mouthCurve": -0.6,
-      "mouthOpen": 0.35,
-      "mouthWidth": 1.1,
-      "teeth": 1,
-      "motion": {
-        "twitch": 1,
-        "tremble": 0.35
-      }
-    },
-    "surprised": {
-      "eyeOpen": 1,
-      "eyeScale": 1.15,
-      "browIn": -10,
-      "browOut": -10,
-      "browY": -6,
-      "mouthCurve": 0.3,
-      "mouthOpen": 0.45,
-      "mouthWidth": 0.6,
-      "motion": {
-        "pulse": 0.25
-      }
-    }
+  "excited": {
+   "eyeOpen": 1,
+   "eyeScale": 1.18,
+   "browIn": -8,
+   "browOut": -6,
+   "browY": -4,
+   "mouthCurve": 1,
+   "mouthOpen": 0.75,
+   "mouthWidth": 1.15,
+   "tongue": 0.6,
+   "blush": 0.5,
+   "sparkle": 0.8,
+   "motion": {
+    "pulse": 0.35
+   }
   },
-  "styles": {
-    "_doc": "Face drawing styles a character can wear (character.face). Sizes are in face-texture pixels (256 px decal). Optional \"ink\" recolours eyes, brows and mouth; \"eyesOnly\": 1 draws only glowing, still-animated eyes (pair with the \"smoke\" accessory for a smoke face).",
-    "classic": {
-      "eyeR": 31,
-      "eyeDX": 56,
-      "eyeY": 112,
-      "mouthY": 196,
-      "brow": 8,
-      "lashes": 0,
-      "iris": null,
-      "eyeRound": 0.92
-    },
-    "chill": {
-      "eyeR": 16,
-      "eyeDX": 40,
-      "eyeY": 116,
-      "mouthY": 178,
-      "brow": 6,
-      "lashes": 0,
-      "iris": null,
-      "eyeRound": 1.0
-    },
-    "anime": {
-      "eyeR": 36,
-      "eyeDX": 54,
-      "eyeY": 116,
-      "mouthY": 196,
-      "brow": 6,
-      "lashes": 1,
-      "iris": "#5B8CFF",
-      "eyeRound": 0.78
-    },
-    "cute": {
-      "eyeR": 26,
-      "eyeDX": 64,
-      "eyeY": 120,
-      "mouthY": 186,
-      "brow": 6,
-      "lashes": 0,
-      "iris": null,
-      "eyeRound": 1.0
-    },
-    "tough": {
-      "eyeR": 24,
-      "eyeDX": 52,
-      "eyeY": 116,
-      "mouthY": 194,
-      "brow": 11,
-      "lashes": 0,
-      "iris": null,
-      "eyeRound": 0.7
-    },
-    "shadow": {
-      "eyeR": 30,
-      "eyeDX": 50,
-      "eyeY": 116,
-      "mouthY": 192,
-      "brow": 7,
-      "lashes": 0,
-      "iris": null,
-      "eyeRound": 0.95,
-      "ink": "#FFE66D",
-      "eyesOnly": 1
-    }
+  "sad": {
+   "eyeOpen": 0.85,
+   "eyeScale": 1,
+   "lookY": 0.35,
+   "browIn": -12,
+   "browOut": 8,
+   "mouthCurve": -0.7,
+   "mouthWidth": 0.85,
+   "tears": 0.15,
+   "motion": {
+    "tremble": 0.25
+   }
+  },
+  "shocked": {
+   "eyeOpen": 1,
+   "eyeScale": 1.22,
+   "browIn": -14,
+   "browOut": -14,
+   "browY": -6,
+   "mouthCurve": 0,
+   "mouthOpen": 0.8,
+   "mouthWidth": 0.6,
+   "motion": {
+    "pulse": 0.5,
+    "tremble": 0.3
+   }
+  },
+  "crying": {
+   "eyeOpen": 0.08,
+   "eyeScale": 1,
+   "squint": 0.6,
+   "browIn": -14,
+   "browOut": 8,
+   "mouthCurve": -0.9,
+   "mouthOpen": 0.55,
+   "mouthWidth": 1.1,
+   "tears": 1,
+   "motion": {
+    "tremble": 0.6,
+    "bounce": 0.35,
+    "flow": 1
+   }
+  },
+  "angry": {
+   "eyeOpen": 0.82,
+   "eyeScale": 0.95,
+   "browIn": 16,
+   "browOut": -8,
+   "mouthCurve": -0.5,
+   "mouthWidth": 0.95,
+   "teeth": 0.0,
+   "motion": {
+    "twitch": 0.5
+   }
+  },
+  "worried": {
+   "eyeOpen": 0.95,
+   "eyeScale": 1.02,
+   "browIn": -12,
+   "browOut": 4,
+   "mouthCurve": -0.35,
+   "mouthWidth": 0.75,
+   "sweat": 0.7,
+   "motion": {
+    "dart": 0.8,
+    "tremble": 0.15
+   }
+  },
+  "determined": {
+   "eyeOpen": 0.78,
+   "eyeScale": 0.95,
+   "squint": 0.15,
+   "browIn": 12,
+   "browOut": -2,
+   "mouthCurve": -0.15,
+   "mouthWidth": 0.8,
+   "motion": {}
+  },
+  "scared": {
+   "eyeOpen": 1,
+   "eyeScale": 1.25,
+   "browIn": -16,
+   "browOut": -4,
+   "browY": -4,
+   "mouthCurve": -0.55,
+   "mouthOpen": 0.4,
+   "mouthWidth": 1.1,
+   "teeth": 0.7,
+   "sweat": 0.9,
+   "motion": {
+    "tremble": 0.7,
+    "dart": 1
+   }
+  },
+  "smug": {
+   "eyeOpen": 0.62,
+   "eyeScale": 0.95,
+   "squint": 0.3,
+   "browIn": 4,
+   "browOut": -10,
+   "mouthCurve": 0.55,
+   "mouthWidth": 0.85,
+   "motion": {}
+  },
+  "laughing": {
+   "eyeOpen": 0.1,
+   "eyeScale": 1,
+   "squint": 1,
+   "browIn": -6,
+   "browOut": -4,
+   "mouthCurve": 1,
+   "mouthOpen": 0.85,
+   "mouthWidth": 1.2,
+   "tongue": 0.7,
+   "blush": 0.6,
+   "motion": {
+    "bounce": 1
+   }
+  },
+  "love": {
+   "eyeOpen": 1,
+   "eyeScale": 1.1,
+   "browIn": -6,
+   "browOut": -4,
+   "mouthCurve": 0.9,
+   "mouthWidth": 0.9,
+   "blush": 0.9,
+   "heartEyes": 1,
+   "motion": {
+    "pulse": 0.6
+   }
+  },
+  "confused": {
+   "eyeOpen": 0.9,
+   "eyeScale": 1,
+   "browIn": 10,
+   "browOut": -12,
+   "mouthCurve": -0.2,
+   "mouthWidth": 0.7,
+   "motion": {
+    "dart": 0.5
+   }
+  },
+  "sleepy": {
+   "eyeOpen": 0.3,
+   "eyeScale": 1,
+   "lookY": 0.4,
+   "browIn": 4,
+   "browOut": 6,
+   "mouthCurve": 0,
+   "mouthOpen": 0.15,
+   "mouthWidth": 0.7,
+   "motion": {}
+  },
+  "embarrassed": {
+   "eyeOpen": 0.9,
+   "eyeScale": 0.95,
+   "lookY": 0.5,
+   "browIn": -8,
+   "browOut": 4,
+   "mouthCurve": 0.25,
+   "mouthWidth": 0.7,
+   "blush": 1,
+   "sweat": 0.5,
+   "motion": {
+    "dart": 0.6
+   }
+  },
+  "furious": {
+   "eyeOpen": 0.7,
+   "eyeScale": 0.9,
+   "browIn": 22,
+   "browOut": -10,
+   "mouthCurve": -0.6,
+   "mouthOpen": 0.35,
+   "mouthWidth": 1.1,
+   "teeth": 1,
+   "motion": {
+    "twitch": 1,
+    "tremble": 0.35
+   }
+  },
+  "surprised": {
+   "eyeOpen": 1,
+   "eyeScale": 1.15,
+   "browIn": -10,
+   "browOut": -10,
+   "browY": -6,
+   "mouthCurve": 0.3,
+   "mouthOpen": 0.45,
+   "mouthWidth": 0.6,
+   "motion": {
+    "pulse": 0.25
+   }
   }
+ },
+ "styles": {
+  "_doc": "Face drawing styles a character can wear (character.face). Sizes are in face-texture pixels (256 px decal). Optional \"ink\" recolours eyes, brows and mouth; \"eyesOnly\": 1 draws only glowing, still-animated eyes (pair with the \"smoke\" accessory for a smoke face).",
+  "classic": {
+   "eyeR": 31,
+   "eyeDX": 56,
+   "eyeY": 112,
+   "mouthY": 196,
+   "brow": 8,
+   "lashes": 0,
+   "iris": null,
+   "eyeRound": 0.92
+  },
+  "chill": {
+   "eyeR": 16,
+   "eyeDX": 40,
+   "eyeY": 116,
+   "mouthY": 178,
+   "brow": 6,
+   "lashes": 0,
+   "iris": null,
+   "eyeRound": 1.0
+  },
+  "anime": {
+   "eyeR": 36,
+   "eyeDX": 54,
+   "eyeY": 116,
+   "mouthY": 196,
+   "brow": 6,
+   "lashes": 1,
+   "iris": "#5B8CFF",
+   "eyeRound": 0.78
+  },
+  "cute": {
+   "eyeR": 26,
+   "eyeDX": 64,
+   "eyeY": 120,
+   "mouthY": 186,
+   "brow": 6,
+   "lashes": 0,
+   "iris": null,
+   "eyeRound": 1.0
+  },
+  "tough": {
+   "eyeR": 24,
+   "eyeDX": 52,
+   "eyeY": 116,
+   "mouthY": 194,
+   "brow": 11,
+   "lashes": 0,
+   "iris": null,
+   "eyeRound": 0.7
+  },
+  "shadow": {
+   "eyeR": 30,
+   "eyeDX": 50,
+   "eyeY": 116,
+   "mouthY": 192,
+   "brow": 7,
+   "lashes": 0,
+   "iris": null,
+   "eyeRound": 0.95,
+   "ink": "#FFE66D",
+   "eyesOnly": 1
+  }
+ }
 }

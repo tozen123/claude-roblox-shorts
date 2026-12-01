@@ -43,6 +43,79 @@ def ffprobe_duration(p: Path) -> float:
     return float(r.stdout.strip())
 
 
+def _audio_len(f: Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def stinger_need(b: dict, word: str) -> float:
+    """Seconds a stinger sfx placed "after" this word needs (delay + clip length), so the pause can hold it
+    completely and the sound never plays over the narration (or hides the next caption)."""
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())  # noqa: E731
+    audio = Path(__file__).resolve().parent.parent / "assets" / "audio"
+    v = b.get("visual") or {}
+    cues = list(v.get("sfx") or []) + [c for m in v.get("moments") or [] for c in (m.get("sfx") or [])]
+    need = 0.0
+    for c in cues:
+        if not isinstance(c, dict) or not c.get("after") or norm(c["after"]) != norm(word):
+            continue
+        f = next((q for q in (audio / "meme" / f"{c['name']}.mp3", audio / f"{c['name']}.mp3") if q.exists()), None)
+        if f is not None:
+            need = max(need, float(c.get("delay", 0)) + _audio_len(f) + 0.2)
+    return need
+
+
+def insert_pauses(story: dict, beats: list[str], words: list[dict], mp3: Path, duration: float) -> float:
+    """A beat with "pause_after": <seconds> gets that much silence after its last word (room for a stinger such as
+    the whispered 'hush hush hush' after the hook). Every later word timestamp shifts by the gap."""
+    gaps, idx = [], 0
+    norm = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())  # noqa: E731
+    for b, txt in zip(story.get("beats", []), beats):
+        toks = txt.split()
+        for pz in b.get("pauses") or []:  # a gap after a word INSIDE the line (room for a meme stinger)
+            want = norm(pz["after"])
+            k = next((j for j, w in enumerate(toks) if norm(w) == want), None)
+            if k is not None and k + 1 < len(toks):
+                gaps.append((idx + k + 1, max(float(pz.get("sec", 1.5)), stinger_need(b, pz["after"]))))
+        idx += len(toks)
+        g = float(b.get("pause_after") or 0)
+        if g > 0 and toks:
+            g = max(g, stinger_need(b, toks[-1]))
+        if g > 0 and 0 < idx <= len(words):
+            gaps.append((idx, g))
+    gaps.sort()
+    if not gaps:
+        return duration
+    import numpy as np
+    sr = 44100
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp3), "-f", "s16le", "-ac", "2", "-ar", str(sr), "-"], capture_output=True).stdout
+    pcm = np.frombuffer(raw, dtype=np.int16).reshape(-1, 2)
+    pieces, last, shift = [], 0, 0.0
+    for idx, g in gaps:
+        # word times are already shifted by the earlier gaps; the PCM is the original take
+        cut_t = words[idx - 1]["end"] - shift + 0.06
+        cut = min(len(pcm), max(last, int(cut_t * sr)))
+        pieces += [pcm[last:cut], np.zeros((int(g * sr), 2), dtype=np.int16)]
+        last = cut
+        for w in words[idx:]:
+            w["start"] = round(w["start"] + g, 3)
+            w["end"] = round(w["end"] + g, 3)
+        shift += g
+        print(f"[voice] pause {g:.2f}s after word {idx} ('{words[idx - 1]['text']}') at {words[idx - 1]['end']:.2f}s")
+    pieces.append(pcm[last:])
+    out = np.concatenate(pieces)
+    tmp = mp3.with_suffix(".paused.mp3")
+    p = subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ac", "2", "-ar", str(sr), "-i", "-", "-b:a", "192k", str(tmp)], input=out.tobytes())
+    if p.returncode != 0:
+        raise RuntimeError("ffmpeg failed while inserting pauses")
+    tmp.replace(mp3)
+    return duration + shift
+
+
 def narration_from_story(story: dict) -> tuple[str, list[str]]:
     beats = [re.sub(r"\s+", " ", b["text"]).strip() for b in story["beats"]]
     return " ".join(beats), beats
@@ -316,6 +389,7 @@ def main() -> int:
                 w["start"] = round(w["start"] / tempo, 3)
                 w["end"] = round(w["end"] / tempo, 3)
         duration = finalize(src, wd / "voice.mp3", tempo)
+        duration = insert_pauses(story, beats, words, wd / "voice.mp3", duration)
 
     # sanity: the aligned words must be the script's words, in order
     script_tokens = text.split()

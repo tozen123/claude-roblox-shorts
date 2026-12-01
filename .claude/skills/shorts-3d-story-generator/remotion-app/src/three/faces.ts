@@ -31,6 +31,8 @@ export type FaceParams = {
 	sweat: number;
 	sparkle: number;
 	heartEyes: number;
+	/** 0..1 glowing red monster eyes (a slit pupil, no highlights) */
+	redEyes: number;
 	/** derived per frame */
 	wobble: number;
 	flow: number;
@@ -39,9 +41,9 @@ type Motion = {tremble?: number; bounce?: number; twitch?: number; pulse?: numbe
 export type ExpressionDef = Partial<FaceParams> & {motion?: Motion};
 export type FaceStyle = {eyeR: number; eyeDX: number; eyeY: number; mouthY: number; brow: number; lashes: number; iris: string | null; eyeRound: number; ink?: string; eyesOnly?: number};
 
-const KEYS = ['eyeOpen', 'eyeScale', 'squint', 'lookX', 'lookY', 'browIn', 'browOut', 'browY', 'mouthCurve', 'mouthOpen', 'mouthWidth', 'teeth', 'tongue', 'blush', 'tears', 'sweat', 'sparkle', 'heartEyes'] as const;
+const KEYS = ['eyeOpen', 'eyeScale', 'squint', 'lookX', 'lookY', 'browIn', 'browOut', 'browY', 'mouthCurve', 'mouthOpen', 'mouthWidth', 'teeth', 'tongue', 'blush', 'tears', 'sweat', 'sparkle', 'heartEyes', 'redEyes'] as const;
 const MKEYS = ['tremble', 'bounce', 'twitch', 'pulse', 'dart', 'flow'] as const;
-const BASE: FaceParams = {eyeOpen: 1, eyeScale: 1, squint: 0, lookX: 0, lookY: 0, browIn: 0, browOut: 0, browY: 0, mouthCurve: 0, mouthOpen: 0, mouthWidth: 0.9, teeth: 0, tongue: 0, blush: 0, tears: 0, sweat: 0, sparkle: 0, heartEyes: 0, wobble: 0, flow: 0};
+const BASE: FaceParams = {eyeOpen: 1, eyeScale: 1, squint: 0, lookX: 0, lookY: 0, browIn: 0, browOut: 0, browY: 0, mouthCurve: 0, mouthOpen: 0, mouthWidth: 0.9, teeth: 0, tongue: 0, blush: 0, tears: 0, sweat: 0, sparkle: 0, heartEyes: 0, redEyes: 0, wobble: 0, flow: 0};
 
 const BUILTIN = FACES.expressions as Record<string, ExpressionDef>;
 const STYLES = FACES.styles as unknown as Record<string, FaceStyle>;
@@ -166,7 +168,7 @@ export const faceAt = (f: FaceInput): FaceParams => {
 		const syl = Math.abs(Math.sin(t * 11.5 + s)) * (0.55 + 0.45 * Math.sin(t * 3.3 + s * 1.7));
 		const vowel = 0.5 + 0.5 * Math.sin(t * 6.9 + s * 0.7);
 		P.mouthOpen = clamp(P.mouthOpen * 0.75 + 0.06 + 0.5 * Math.max(0, syl), 0, 1); // syllables ride on the expression's own mouth
-		P.mouthWidth = clamp(P.mouthWidth * (0.82 + 0.3 * vowel), 0.5, 1.4);
+		P.mouthWidth = clamp(P.mouthWidth * (0.82 + 0.3 * vowel), 0.5, Math.max(1.4, P.mouthWidth));
 		P.browY -= 1.5 * Math.max(0, Math.sin(t * 2.3 + s));
 	}
 	return P;
@@ -288,6 +290,23 @@ export const drawFace = (ctx: CanvasRenderingContext2D, P: FaceParams, st: FaceS
 		}
 		const ry = R * P.eyeOpen;
 		const ey = eyeY + (R - ry) * 0.35; // the lid comes down from the top
+		if ((P.redEyes ?? 0) > 0.1) {
+			// monster eyes: a burning red ball (hot centre), a thin dark slit, no friendly highlights
+			const k = Math.min(1, P.redEyes);
+			const g = ctx.createRadialGradient(cx, ey, 0, cx, ey, Math.max(rx, ry) * 1.05);
+			g.addColorStop(0, k > 0.6 ? '#FFE0C0' : '#FF8A70');
+			g.addColorStop(0.35, '#FF2A1A');
+			g.addColorStop(1, '#7A0008');
+			ctx.fillStyle = g;
+			ctx.beginPath();
+			ctx.ellipse(cx, ey, rx * (1 + 0.15 * k), ry * (1 + 0.15 * k), 0, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.fillStyle = '#140000';
+			ctx.beginPath();
+			ctx.ellipse(cx + P.lookX * rx * 0.25, ey, rx * 0.09, ry * 0.62, 0, 0, Math.PI * 2);
+			ctx.fill();
+			continue;
+		}
 		ctx.fillStyle = INK;
 		ctx.beginPath();
 		ctx.ellipse(cx, ey, rx, ry, 0, 0, Math.PI * 2);
@@ -381,7 +400,19 @@ export const drawFace = (ctx: CanvasRenderingContext2D, P: FaceParams, st: FaceS
 		ctx.fill(path);
 		ctx.save();
 		ctx.clip(path);
-		if (P.teeth > 0.1) {
+		if (P.teeth > 0.1 && P.mouthWidth > 1.3) {
+			// a wide grin: two full rows of separate teeth that follow both lips, ear to ear
+			const topMid = (L[1] + (my - o * 0.45 + c * 0.3)) / 2;
+			const botMid = (L[1] + (my + c * 0.7 + o * 1.35)) / 2;
+			const h = 7 + 7 * P.teeth;
+			ctx.fillStyle = '#F2EEDF';
+			for (let x = L[0]; x < Rr[0]; x += 10) {
+				const u = (x + 5 - 128) / W; // -1..1 across the mouth
+				const bend = 1 - u * u;
+				ctx.fillRect(x + 1, L[1] + (topMid - L[1]) * 2 * bend * 0.5 - 4, 8, h + 4);
+				ctx.fillRect(x + 1, L[1] + (botMid - L[1]) * 2 * bend * 0.5 - h, 8, h + 4);
+			}
+		} else if (P.teeth > 0.1) {
 			ctx.fillStyle = '#FFFFFF';
 			ctx.fillRect(L[0], my - o * 0.4 + c * 0.2, W * 2, 6 + 6 * P.teeth);
 		}
@@ -443,7 +474,7 @@ export const faceTexture = (P: FaceParams, style = 'classic'): THREE.CanvasTextu
 		eyeOpen: q(P.eyeOpen, 0.08), eyeScale: q(P.eyeScale, 0.02), squint: q(P.squint, 0.1), lookX: q(P.lookX, 0.125), lookY: q(P.lookY, 0.2),
 		browIn: q(P.browIn, 1), browOut: q(P.browOut, 1), browY: q(P.browY, 1), mouthCurve: q(P.mouthCurve, 0.05), mouthOpen: q(P.mouthOpen, 0.06),
 		mouthWidth: q(P.mouthWidth, 0.05), teeth: q(P.teeth, 0.25), tongue: q(P.tongue, 0.25), blush: q(P.blush, 0.1), tears: q(P.tears, 0.1),
-		sweat: q(P.sweat, 0.25), sparkle: q(P.sparkle, 0.5), heartEyes: q(P.heartEyes, 0.5), wobble: q(P.wobble, 1), flow: P.tears > 0.5 || P.sweat > 0.2 ? q(P.flow, 1 / 12) : 0,
+		sweat: q(P.sweat, 0.25), sparkle: q(P.sparkle, 0.5), heartEyes: q(P.heartEyes, 0.5), redEyes: q(P.redEyes ?? 0, 0.25), wobble: q(P.wobble, 1), flow: P.tears > 0.5 || P.sweat > 0.2 ? q(P.flow, 1 / 12) : 0,
 	};
 	const key = style + '|' + Object.values(Q).map((v) => v.toFixed(3)).join(',');
 	let tex = cache.get(key);

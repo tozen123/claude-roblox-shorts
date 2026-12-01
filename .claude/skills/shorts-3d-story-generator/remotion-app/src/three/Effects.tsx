@@ -12,7 +12,12 @@ import {glowTexture, heartTexture, puffTexture, ringTexture, starTexture} from '
 const Debris: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 	const c = fx.from ?? [0, 0.2, 0];
 	const age = t - (fx.start ?? shotStart);
-	const col = fx.color ?? '#7A5A3C';
+	const stone = fx.material === 'stone' || (fx.material !== 'wood' && fx.color !== undefined && !/^#[5-8][0-9A-F][4-6]/i.test(fx.color));
+	const col = fx.color ?? (stone ? '#9A9890' : '#7A5A3C');
+	const shade = (k: number) => {
+		const c = new THREE.Color(col);
+		return '#' + c.multiplyScalar(k).getHexString();
+	};
 	const chunks = useMemo(() => {
 		const r = seeded(Math.round(c[0] * 13 + c[2] * 7) + 31);
 		return Array.from({length: 18}, () => ({a: r() * Math.PI * 2, sp: 1.6 + r() * 3.2, up: 2.2 + r() * 3.4, s: 0.06 + r() * 0.16, spin: (r() - 0.5) * 14, k: r()}));
@@ -25,9 +30,9 @@ const Debris: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 				const ta = Math.min(age, 1.4);
 				const y = Math.max(-c[1] + q.s, q.up * ta - 4.9 * ta * ta);
 				return (
-					<mesh key={i} position={[Math.cos(q.a) * q.sp * ta, y, Math.sin(q.a) * q.sp * ta]} rotation={[q.spin * ta, q.spin * 0.7 * ta, 0]} scale={[q.s * (q.k > 0.5 ? 2.4 : 1), q.s, q.s * 1.2]} castShadow>
+					<mesh key={i} position={[Math.cos(q.a) * q.sp * ta, y, Math.sin(q.a) * q.sp * ta]} rotation={[q.spin * ta, q.spin * 0.7 * ta, 0]} scale={stone ? [q.s * (0.9 + q.k * 0.6), q.s * (0.8 + q.k * 0.5), q.s * (1.0 + q.k * 0.4)] : [q.s * (q.k > 0.5 ? 2.4 : 1), q.s, q.s * 1.2]} castShadow>
 						<boxGeometry args={[1, 1, 1]} />
-						<meshStandardMaterial color={i % 3 ? col : '#5C4630'} roughness={0.9} transparent opacity={fade} />
+						<meshStandardMaterial color={stone ? (i % 3 === 0 ? shade(0.72) : i % 3 === 1 ? col : shade(1.12)) : i % 3 ? col : '#5C4630'} roughness={0.95} transparent opacity={fade} />
 					</mesh>
 				);
 			})}
@@ -37,7 +42,7 @@ const Debris: React.FC<P> = ({fx, t, shotStart, floorY}) => {
 				const sz = (0.6 + k * 2.2) * (0.8 + (i % 3) * 0.2);
 				return (
 					<sprite key={`d${i}`} position={[Math.cos(a) * k * 2.4, 0.3 + k * 0.5, Math.sin(a) * k * 2.4]} scale={[sz, sz, 1]}>
-						<spriteMaterial map={puffTexture()} color="#B9A890" transparent opacity={0.55 * (1 - k) * fade} depthWrite={false} />
+						<spriteMaterial map={puffTexture()} color={stone ? '#B7B5AE' : '#B9A890'} transparent opacity={0.55 * (1 - k) * fade} depthWrite={false} />
 					</sprite>
 				);
 			})}

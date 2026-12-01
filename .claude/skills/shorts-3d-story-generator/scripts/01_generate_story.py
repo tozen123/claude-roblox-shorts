@@ -247,8 +247,8 @@ def validate(story: dict) -> tuple[list[str], list[str], dict]:
                     errors.append(f"{where}: move {a['move']!r} not in {C.MOVES}")
             for s in v.get("sfx", []):
                 name = s if isinstance(s, str) else s.get("name")
-                if name not in C.SFX:
-                    errors.append(f"{where}: sfx {name!r} not in {C.SFX}")
+                if name not in C.SFX and name not in C.meme_sfx():
+                    errors.append(f"{where}: sfx {name!r} not in {C.SFX} or the meme library {C.meme_sfx()}")
             for f in v.get("fx", []):
                 if (f if isinstance(f, str) else str(f.get("type", ""))).split(":")[0] not in C.FX:
                     errors.append(f"{where}: fx {f!r} not in {C.FX}")

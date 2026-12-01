@@ -90,6 +90,16 @@ class Planner:
             raise SystemExit(f"[storyboard] unknown actor id {cid!r}")
         self.npcs[cid] = npc(int(m.group(1)))
 
+    def anchor_end(self, beat: dict, token: str, default: float) -> float:
+        """Time the given word (or phrase) of this beat ENDS (last match)."""
+        toks = [clean(x) for x in token.split() if clean(x)]
+        ws = self.words[beat["first_word"]: beat["first_word"] + beat["word_count"]]
+        hit = default
+        for k in range(len(ws) - len(toks) + 1):
+            if toks and all(clean(ws[k + j]["text"]).startswith(toks[j]) for j in range(len(toks))):
+                hit = ws[k + len(toks) - 1]["end"]
+        return hit
+
     def anchor(self, beat: dict, token: str | None, default: float) -> float:
         if not token:
             return default
@@ -206,10 +216,10 @@ class Planner:
                 actor["_climb"] = True
             if mv == "stairs_up":
                 actor["_stairs"] = True
-            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run", "ride", "lunge", "jump", "slide") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
+            if to and not mv and "rotY" not in a and not a.get("face") and anim in ("walk", "run", "ride", "lunge", "jump", "slide", "carry", "trudge", "shovel") and math.hypot(to[0] - pos[0], to[2] - pos[2]) > 0.5:
                 rot = math.atan2(to[0] - pos[0], to[2] - pos[2])  # walkers face where they are going
                 actor["rotY"] = round(rot, 3)
-            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach", "faceTo"):
+            for k in ("handFx", "frozen", "lookAt", "exprTimeline", "animTimeline", "propFrom", "propUntil", "reach", "faceTo", "still", "beatSfx", "wear", "appear", "appearAt", "vanishAt", "stoneAt"):
                 if a.get(k) not in (None, "none", False):
                     actor[k] = a[k]
             if isinstance(actor.get("reach"), str):  # shorthand "reach": "<id>" = a hand on their shoulder
@@ -232,8 +242,13 @@ class Planner:
                 to = None
             elif to:
                 ease = a.get("ease") or ("linear" if anim in ("run", "ride") else "in" if anim == "slide" else "inout")
+                p_end = a["_arrive"] if a.get("_arrive") and a["_arrive"] > at + 0.3 else max(at + 0.5, be)
                 actor["path"] = {"from": [round(p, 3) for p in pos], "to": [round(p, 3) for p in to],
-                                 "start": round(min(at, be - 0.4), 3), "end": round(max(at + 0.5, be), 3), "ease": ease}
+                                 "start": round(min(at, be - 0.4), 3), "end": round(p_end, 3), "ease": ease}
+                # a walker who arrives early stops and stands there (no legs pedalling on the spot)
+                if a.get("_arrive") and p_end < be - 0.3 and anim in ("walk", "run", "carry", "trudge") and \
+                        not any(e_.get("t", 0) >= p_end - 0.05 for e_ in actor.get("animTimeline") or []):
+                    actor["animTimeline"] = list(actor.get("animTimeline") or []) + [{"t": round(p_end, 3), "anim": a.get("arriveAnim", "idle")}]
             if to:
                 actor["to"] = [round(p, 3) for p in to]
             if "scale" in a:
@@ -294,7 +309,7 @@ class Planner:
 
         if v.get("linger", True):
             here = {a["id"] for a in out}
-            keep = ("id", "expression", "prop", "flip", "handFx", "scale")
+            keep = ("id", "expression", "prop", "flip", "handFx", "scale", "still")
             for pid, st_ in list(self.stage_mem.items()) + [(f["id"], {"end": f["pos"], "actor": f}) for f in v.get("_future", [])]:
                 if pid in here or blocked(st_["end"]):
                     continue
@@ -682,22 +697,36 @@ class Planner:
         starts = {run[0][0] for run in runs}
         return shifted, future, starts
 
-    def word_time(self, phrase: str) -> float | None:
-        """Start time of the first occurrence of a word / phrase in the narration."""
+    def word_time(self, phrase: str, after: float = -1.0) -> float | None:
+        """Start time of the first occurrence of a word / phrase in the narration (at or after `after`)."""
         toks = [clean(x) for x in phrase.split() if clean(x)]
         ws = [clean(w["text"]) for w in self.words]
         for i in range(len(ws) - len(toks) + 1):
-            if ws[i:i + len(toks)] == toks:
+            if ws[i:i + len(toks)] == toks and float(self.words[i]["start"]) >= after - 1e-6:
                 return float(self.words[i]["start"])
         return None
 
     def plan(self) -> dict:
         # set pieces that break on a word of the narration (a bridge giving way on "Crack!")
-        for spec in self.sets.values():
+        # a set's trigger words count only once that set is on screen ("painted" on the dam is not the earlier "painted the road")
+        first_in: dict = {}
+        env_ = None
+        for bt, sb_ in zip(self.ts["beats"], self.story["beats"]):
+            env_ = (sb_.get("visual") or {}).get("env") or env_
+            for m in [sb_.get("visual") or {}] + list((sb_.get("visual") or {}).get("moments") or []):
+                e_ = m.get("env") or env_
+                if e_ and e_ not in first_in:
+                    first_in[e_] = float(bt["start"]) if m is (sb_.get("visual") or {}) else (self.anchor(bt, m.get("on"), float(bt["start"])) if m.get("on") else float(bt["start"]))
+        for set_name, spec in self.sets.items():
             for e in spec.get("elements", []):
-                for key, out_k in (("breakOn", "breakAt"), ("swingOn", "swingAt"), ("closeOn", "closeAt")):
+                for m_ in e.get("moves") or []:
+                    if m_.get("on") and "at" not in m_:
+                        tm = self.word_time(m_["on"], first_in.get(set_name, -1.0))
+                        if tm is not None:
+                            m_["at"] = round(tm, 3)
+                for key, out_k in (("breakOn", "breakAt"), ("swingOn", "swingAt"), ("closeOn", "closeAt"), ("moveOn", "moveAt"), ("showOn", "showAt"), ("hideOn", "hideAt"), ("lavaOn", "lavaAt"), ("swapOn", "swapAt")):
                     if e.get(key) and out_k not in e:
-                        tb = self.word_time(e[key])
+                        tb = self.word_time(e[key], first_in.get(set_name, -1.0))
                         if tb is not None:
                             e[out_k] = round(tb, 3)
         beats_t = self.ts["beats"]
@@ -748,6 +777,24 @@ class Planner:
                 if it.get("type") in C.FIGHTS and not v.get("cameras"):
                     v["cameras"] = (["low_angle_hero", "over_the_shoulder", "medium_two"] if it["type"] == "standoff"
                                     else ["side_tracking", "medium_two", "low_angle_hero", "over_the_shoulder"])
+            for a_ in v.get("actors", []):
+                for e_ in (a_.get("animTimeline") or []) + (a_.get("exprTimeline") or []):  # entries may name a WORD ("on")
+                    if e_.get("on") and "t" not in e_:
+                        tw_ = self.word_time(e_["on"], bs - 0.05)
+                        e_["t"] = round(tw_ if tw_ is not None else bs, 3)
+                if a_.get("propOn") and "propFrom" not in a_:  # picks the prop up on a word
+                    tw_ = self.word_time(a_["propOn"], bs - 0.05)
+                    if tw_ is not None:
+                        a_["propFrom"] = round(tw_, 3)
+                for on_k, at_k in (("appearOn", "appearAt"), ("vanishOn", "vanishAt"), ("stoneOn", "stoneAt")):  # a transformation: one body vanishes, another grows in
+                    if a_.get(on_k) and at_k not in a_:
+                        tw_ = self.word_time(a_[on_k], bs - 0.05)
+                        if tw_ is not None:
+                            a_[at_k] = round(tw_, 3)
+                if a_.get("arriveOn") and "_arrive" not in a_:
+                    tw_ = self.word_time(a_["arriveOn"], bs - 0.05)
+                    if tw_ is not None:
+                        a_["_arrive"] = round(tw_, 3)
             actors, focus = self.block(v, env, bs, be)
             n_main = len(v.get("actors", []))
 
@@ -764,6 +811,9 @@ class Planner:
                     item["end"] = round(t_fx + spec["_dur"], 3)
                 if spec.get("color"):
                     item["color"] = spec["color"]
+                for k_ in ("material", "planks"):
+                    if spec.get(k_) is not None:
+                        item[k_] = spec[k_]
                 arg = spec.get("arg", "")
 
                 def head(cid: str) -> list[float]:
@@ -889,7 +939,11 @@ class Planner:
                     fx.append({"type": "smoke", "start": t0, "end": round(min(be, t0 + 1.8), 3), "from": [q[0], 0.0, q[2]], "color": "#9A93A8"})
                     self.sfx.append({"file": "thud.wav", "t": round(t0, 3), "volume": SFX_VOL["thud"]})
                     self.sfx.append({"file": "impact.wav", "t": round(t0, 3), "volume": 0.45})
-            props = self.place_props(v, actors, bs)
+            if "props" in v or env != getattr(self, "_props_env", None):
+                props = self.place_props(v, actors, bs)
+                self._props_env, self._props_last = env, [dict(p) for p in props]
+            else:
+                props = [dict(p) for p in self._props_last]
             for a in actors:  # walk up the staircase that was just placed next to them
                 if a.pop("_stairs", False):
                     st_ = next((q for q in props if q["type"] == "stairs"), None)
@@ -927,12 +981,36 @@ class Planner:
             for s in v.get("sfx", []):
                 name, on = (s, None) if isinstance(s, str) else (s["name"], s.get("on"))
                 listed.append(name)
-                t = s["t"] if isinstance(s, dict) and "t" in s else self.anchor(tb, on, bs)
+                t = s["t"] if isinstance(s, dict) and "t" in s else self.anchor(tb, on, -1.0)
+                if on and t < 0:  # the word is in a later sentence of this line: find it in the narration from here
+                    tw_ = self.word_time(on, bs - 0.05)
+                    if tw_ is None:
+                        continue
+                    t = tw_
+                if t < 0:
+                    t = bs
+                if isinstance(s, dict) and s.get("after"):  # right after a word ENDS (a stinger in a pause)
+                    t = self.anchor_end(tb, s["after"], -1.0)
+                    if t < 0:
+                        toks_ = [clean(x) for x in s["after"].split() if clean(x)]
+                        ws_ = [clean(w["text"]) for w in self.words]
+                        hit_ = next((i for i in range(len(ws_) - len(toks_) + 1)
+                                     if ws_[i:i + len(toks_)] == toks_ and self.words[i]["start"] >= bs - 0.05), None)
+                        if hit_ is None:
+                            continue
+                        t = self.words[hit_ + len(toks_) - 1]["end"]
+                if isinstance(s, dict) and s.get("delay"):
+                    t += float(s["delay"])
                 if any(x["file"] == f"{name}.wav" and abs(x["t"] - t) < 0.25 for x in self.sfx):
                     continue
                 if name == "whoosh":
                     t = max(0.0, bs - 0.14)
                 self.sfx.append({"file": f"{name}.wav", "t": round(t, 3), "volume": SFX_VOL.get(name, 0.4)})
+            for a_ in actors:  # "beatSfx": "<cue>" = this actor's action lands on every hit of that sound (punches on HUSS HUSS HUSS)
+                nm_ = a_.pop("beatSfx", None)
+                ev_ = next((x for x in self.sfx if nm_ and x["file"] == f"{nm_}.wav" and bs - 0.5 <= x["t"] <= be + 0.5), None)
+                if ev_:
+                    a_["beats"] = [round(ev_["t"] + o, 3) for o in C.sfx_onsets(nm_)]
             if env_changed and "whoosh" not in listed and bs > 0.3:
                 self.sfx.append({"file": "whoosh.wav", "t": round(bs - 0.14, 3), "volume": SFX_VOL["whoosh"]})
 
@@ -941,6 +1019,8 @@ class Planner:
             limit = HOOK_MAX_SHOT if bs < HOOK_WINDOW else MAX_SHOT
             last_beat = bi == len(sbeats) - 1
             n = max(1, math.ceil(d / limit))
+            if v.get("camAt") and bs < HOOK_WINDOW:  # an authored hook take is one shot: a split would re-cut the same frame (a double punch-in)
+                n = 1
             while n > 1 and d / n < MIN_SHOT:
                 n -= 1
             wstarts = [w["start"] - 0.05 for w in self.words[tb["first_word"]: tb["first_word"] + tb["word_count"]]]
@@ -951,6 +1031,9 @@ class Planner:
                 if cand - cuts[-1] < MIN_SHOT or be - cand < MIN_SHOT or abs(cand - target) > 0.6:
                     cand = target
                 cuts.append(cand)
+            if v.get("shot_cuts"):  # authored cut points (seconds after the line/moment start): cameras follow the list in order
+                cuts = [bs] + [bs + float(x) for x in sorted(v["shot_cuts"]) if MIN_SHOT * 0.5 < float(x) < d - MIN_SHOT * 0.5]
+                n = len(cuts)
             cuts.append(be)
             pool = v.get("cameras") or C.ACT_CAMERAS[act]
             tight_i = 0
@@ -1004,6 +1087,20 @@ class Planner:
                     cam["yaw"] = float(v["camYaw"])
                 if v.get("camSize") is not None:  # authored framing scale (1 = person-sized; giants larger)
                     cam["size"] = float(v["camSize"])
+                if v.get("camMove") in ("orbit", "push", "none"):  # an authored moving take
+                    cam["move"] = v["camMove"]
+                if v.get("camAt") and v.get("camAim"):  # an authored camera (interiors, inserts, exact reveals)
+                    cam["at"], cam["aim"] = [float(x) for x in v["camAt"]], [float(x) for x in v["camAim"]]
+                    if v.get("camFov"):
+                        cam["fov"] = float(v["camFov"])
+                    if j > 0:  # a later cut of an authored take moves in on the aim: a new framing, never the same frame re-cut
+                        at_, aim_ = cam["at"], cam["aim"]
+                        span_ = math.dist(at_, aim_) or 1.0
+                        near_ = min([math.hypot(a_["pos"][0] - at_[0], a_["pos"][2] - at_[2]) for a_ in sub if a_.get("pos")] or [span_])
+                        step_ = min(min(0.45, 0.3 * j) * span_, 0.4 * near_)  # never walks into (or past) the people in shot
+                        cam["at"] = [round(p_ + (q_ - p_) * step_ / span_, 3) for p_, q_ in zip(at_, aim_)]
+                if v.get("camSizes"):  # one size per shot of the line (with shot_cuts: a close-up, then a wider take)
+                    cam["size"] = float(v["camSizes"][min(j, len(v["camSizes"]) - 1)])
                     if v.get("camZoom") is None and cam["preset"] in ("medium_two", "wide_establishing", "side_tracking"):
                         cam["zoom"] = 1.0  # the author sized it: no automatic fit on top
                 if v.get("camZoom") is not None:
@@ -1125,10 +1222,11 @@ class Planner:
         if kind == "impact":
             sh["fx"].append({"type": "shockwave", "from": [sp[0], 0.12, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.9, 3)})
             sh["fx"].append({"type": "debris", "from": [sp[0], 0.25, sp[2]], "start": round(t0, 3), "end": round(t0 + 2.4, 3)})
+        horror = self.story.get("tone") == "horror"  # no golden sparkles in a scary story: dark smoke and a blood-red light
         if kind == "reveal":
-            sh["fx"].append({"type": "rays", "from": [sp[0], 0.0, sp[2]], "start": round(max(sh["start"], t0 - 0.3), 3), "end": round(sh["end"], 3)})
+            sh["fx"].append({"type": "rays", "from": [sp[0], 0.0, sp[2]], **({"color": "#B01020"} if horror else {}), "start": round(max(sh["start"], t0 - 0.3), 3), "end": round(sh["end"], 3)})
         if kind == "shock":  # the realisation hits: a burst on the subject and a ring through the scene
-            sh["fx"].append({"type": "burst", "from": [sp[0], 2.2, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.8, 3)})
+            sh["fx"].append({"type": "smoke" if horror else "burst", "from": [sp[0], 2.2, sp[2]], "start": round(t0, 3), "end": round(t0 + (1.6 if horror else 0.8), 3)})
             sh["fx"].append({"type": "shockwave", "from": [sp[0], 0.12, sp[2]], "start": round(t0, 3), "end": round(t0 + 0.9, 3)})
         if kind == "loss":  # a cold shaft of light on the one left behind
             sh["fx"].append({"type": "rays", "from": [sp[0], 0.0, sp[2]], "color": "#9FB6E0", "start": round(max(sh["start"], t0 - 0.2), 3), "end": round(sh["end"], 3)})
@@ -1177,6 +1275,8 @@ class Planner:
             if sh is None or sh.get("drama"):
                 continue
             sh["drama"] = {"kind": m["kind"], "at": round(m["t"], 3), "level": 1}
+            if self.story.get("tone") == "horror":
+                sh["drama"]["flashColor"] = "#2A0004"  # a scary story flashes to blood-black, never to white
             for name, dt in self.DRAMA_SFX.get(m["kind"], []):
                 tt = max(0.0, m["t"] + dt)
                 if not any(x["file"] == f"{name}.wav" and abs(x["t"] - tt) < 0.3 for x in self.sfx):
@@ -1191,7 +1291,7 @@ class Planner:
     # reach = (contact point, hand) — 'inner' = the hand on the partner's side; distances keep bodies
     # and arms from overlapping (two R6 bodies with arms are ~2.1 wide side by side)
     INTERACTIONS = {
-        "hug": (1.05, 1.4, -1.4, "hug", "hug", False, ("back", "both"), ("back", "both")),
+        "hug": (1.2, 1.4, -1.4, "hug", "hug", False, ("back", "both"), ("back", "both")),
         "hold_hands": (2.25, 0.2, -0.2, "idle", "idle", False, ("mid", "inner"), ("mid", "inner")),
         "give": (1.75, 1.2, -1.2, "give", "receive", False, ("give", "R"), ("give", "both")),
         "high_five": (1.7, 1.2, -1.2, "high_five", "high_five", False, ("mid_high", "R"), ("mid_high", "L")),
@@ -1488,6 +1588,8 @@ class Planner:
             if q is None:
                 return q
             x, y, z = q
+            if y > 2.5:  # in the air (a flying sleigh, a hero over the rooftops): no ground bounds or obstacles
+                return [round(x, 3), y, round(z, 3)]
             x, z = min(max(x, x0), x1), min(max(z, z0), z1)
             if any(ax <= x <= bx and az <= z <= bz for (ax, az, bx, bz) in decks):
                 return [round(x, 3), y, round(z, 3)]  # standing on a bridge / dock / stage over an obstacle
@@ -1558,6 +1660,8 @@ class Planner:
             for b in mains[i + 1:]:
                 if a.get("_pair") and b.get("_pair"):
                     continue
+                if a.get("_contact") or b.get("_contact"):
+                    continue  # meant to be right beside / touching (sleigh passengers, a dog at the legs)
                 dx = b["pos"][0] - a["pos"][0]
                 dz = b["pos"][2] - a["pos"][2]
                 dist = math.hypot(dx, dz)
@@ -1760,7 +1864,10 @@ class Planner:
             else:
                 tr = "pan" if (k % 2 == 0 and pans_row < 1 and sh["end"] - sh["start"] > 1.2) else "cut"
             pans_row = pans_row + 1 if tr == "pan" else 0
-            sh["transition"] = sh.pop("_tr", None) or tr  # an authored "transition" on the beat wins
+            authored = sh.pop("_tr", None)
+            if not authored and tr in ("sky", "floor", "pass") and self.story.get("scene_transitions") == "cut":
+                tr = "cut"  # the story asked for clean cuts between places (no tilt / wipe through sky, floor or a wall)
+            sh["transition"] = authored or tr  # an authored "transition" on the beat wins
 
     def enforce_hook(self) -> None:
         """Hard guarantee: first cut < 3.5s and >= 2 cuts in the first 5s (split shots if a beat ran long)."""
@@ -1777,6 +1884,8 @@ class Planner:
             alt = [c for c in ("low_angle_hero", "medium_two", "side_tracking", "wide_establishing") if c != s["camera"]["preset"]]
             b["camera"]["preset"] = alt[0] if s["actors"] else ("side_tracking" if s["camera"]["preset"] != "side_tracking" else "wide_establishing")
             b["camera"]["seed"] = s["camera"]["seed"] + 100
+            if b["camera"].get("at") and b["camera"].get("aim"):  # an authored camera: the second half moves in (never the same frame)
+                b["camera"]["at"] = [round(p_ + (q_ - p_) * 0.35, 3) for p_, q_ in zip(b["camera"]["at"], b["camera"]["aim"])]
             s["end"] = mid
             self.shots.insert(i + 1, b)
 
@@ -1815,7 +1924,7 @@ class Planner:
             bgm.append({"file": "rain_thunder.wav", "start": round(max(0, a - 0.3), 3), "end": round(min(dur, b + 0.3), 3), "volume": 1.1})
         # every cut gets an audible/visible cue: shots with no UI and no SFX get a soft whoosh on the cut
         for k, s in enumerate(self.shots):
-            if k == 0 or s["ui"] or s.get("transition") in ("pan", "dip_black", "dip_white"):
+            if (k > 0 and s["ui"]) or s.get("transition") in ("pan", "dip_black", "dip_white"):  # the opening shot needs its cue too
                 continue
             if not any(s["start"] - 0.25 <= x["t"] < s["end"] for x in self.sfx):
                 self.sfx.append({"file": "whoosh.wav", "t": round(max(0.0, s["start"] - 0.12), 3), "volume": WHOOSH_CUT_VOL})

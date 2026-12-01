@@ -1,5 +1,8 @@
+import {BikeModel} from './Bike';
+import {Present, Sleigh, XmasBody, XmasHead} from './Xmas';
 import React, {useMemo} from 'react';
 import * as THREE from 'three';
+import {surfaceTexture} from './surfaces';
 import type {Actor, Anim, Character} from '../types/storyboard';
 import {legMaterials, sleeveMaterials, torsoMaterials, type Outfit} from './clothing';
 import {Box, easeInOut, lerp, roundedBox} from './common';
@@ -91,12 +94,96 @@ const basePose = (t: number, ph: number): Pose => ({
 	headX: 0,
 	headY: Math.sin(t * 0.7 + ph) * 0.05,
 	headZ: Math.sin(t * 0.9 + ph) * 0.02,
-	armL: [Math.sin(t * 1.3 + ph) * 0.04, -0.07 - Math.sin(t * 2.1 + ph) * 0.02],
-	armR: [-Math.sin(t * 1.3 + ph) * 0.04, 0.07 + Math.sin(t * 2.1 + ph) * 0.02],
+	// arms hang loose and drift with the breath (never perfectly still)
+	armL: [Math.sin(t * 1.3 + ph) * 0.06 + Math.sin(t * 0.53 + ph * 2) * 0.03, -0.08 - Math.sin(t * 2.1 + ph) * 0.025],
+	armR: [-Math.sin(t * 1.3 + ph + 0.8) * 0.06 + Math.sin(t * 0.61 + ph) * 0.03, 0.08 + Math.sin(t * 2.1 + ph) * 0.025],
 	legL: 0,
 	legR: 0,
 	breathe: 1 + Math.sin(t * 2.1 + ph) * 0.018,
 });
+
+/** Extension of one fist for a punch landing at beat b: wind-up (pull back), snap out (full reach
+ * exactly on the hit), a short hold, then an eased recoil to guard. -0.3 = cocked back, 1 = full reach. */
+const punchExt = (t: number, b: number) => {
+	if (t < b - 0.16 || t > b + 0.3) return 0;
+	if (t < b - 0.07) return -0.3 * ss(b - 0.16, b - 0.07, t);
+	if (t < b) {
+		const k = (t - (b - 0.07)) / 0.07;
+		return -0.3 + 1.3 * (1 - (1 - k) * (1 - k) * (1 - k));
+	}
+	if (t < b + 0.06) return 1;
+	return 1 - ss(b + 0.06, b + 0.3, t);
+};
+
+/** Boxing combo timed to sound hits (HUSS HUSS HUSS): fists alternate (right first), the last hit of
+ * each burst is a bigger cross with a hop; between hits the body bounces on its toes in guard with the
+ * fists up; the torso twists into every punch and the head counter-rotates so the eyes stay forward. */
+export const punchOnBeats = (p: Pose, t: number, ph: number, beats: number[]) => {
+	const first = beats[0];
+	const last = beats[beats.length - 1];
+	const up = ss(first - 0.55, first - 0.25, t); // raise the guard before the first hit
+	const guardR: [number, number] = [-1.3, -0.32];
+	const guardL: [number, number] = [-1.3, 0.32];
+	let extR = 0;
+	let extL = 0;
+	let yaw = 0;
+	let lunge = 0;
+	let hop = 0;
+	let jolt = 0;
+	beats.forEach((b, i) => {
+		const isLast = i === beats.length - 1 || beats[i + 1] - b > 0.4;
+		const e = punchExt(t, b);
+		const big = isLast ? 1.18 : 1;
+		const v = e > 0 ? e * big : e;
+		if (i % 2 === 0) extR = Math.abs(v) > Math.abs(extR) ? v : extR;
+		else extL = Math.abs(v) > Math.abs(extL) ? v : extL;
+		const side = i % 2 === 0 ? -1 : 1; // right punch twists the body left
+		yaw += side * e * (isLast ? 0.55 : 0.36);
+		lunge += Math.max(0, e) * (isLast ? 0.32 : 0.16);
+		if (isLast) hop += bump(b - 0.1, b + 0.22, t) * 0.14;
+		jolt += bump(b, b + 0.08, t);
+	});
+	const bounceF = Math.abs(Math.sin(t * 7.4 + ph));
+	const bounce = bounceF * 0.06 * up;
+	const arm = (g: [number, number], ext: number, sd: number): [number, number] => {
+		// extension straightens the arm forward and slightly across the body; cocking pulls it back + out
+		const rx = g[0] + (ext >= 0 ? (-1.62 - g[0]) * ext : -0.55 * ext);
+		const rz = g[1] * (1 - Math.max(0, ext)) + sd * 0.06 * Math.max(0, ext);
+		return [rx, rz];
+	};
+	const rest = {L: p.armL, R: p.armR};
+	const R = arm(guardR, extR, -1);
+	const L = arm(guardL, extL, 1);
+	p.armR = [lerp(rest.R[0], R[0], up), lerp(rest.R[1], R[1], up)];
+	p.armL = [lerp(rest.L[0], L[0], up), lerp(rest.L[1], L[1], up)];
+	p.yaw = yaw * up;
+	p.headY = -yaw * 0.7 * up; // eyes on the target
+	p.z = lunge;
+	p.y = bounce + hop;
+	p.rotX = (0.12 + lunge * 0.35) * up;
+	p.rotZ = Math.sin(t * 3.7 + ph) * 0.03 * up;
+	p.headX = (0.08 - jolt * 0.05) * up;
+	p.legL = (-0.32 - bounceF * 0.06) * up;
+	p.legR = (0.26 + bounceF * 0.06) * up;
+	p.squash = 1 - jolt * 0.035;
+	// after the combo, a cocky shoulder roll back to a loose guard
+	const after = ss(last + 0.35, last + 0.8, t);
+	p.headZ = Math.sin((t - last) * 4) * 0.08 * after;
+	return p;
+};
+
+const SNAPPY = new Set<Anim>(['strike', 'hit', 'fall', 'kick', 'lunge', 'duck', 'block', 'roll', 'trip', 'land', 'punch', 'sneeze', 'throw', 'cast']);
+/** Blend two poses (k = 0 -> a, 1 -> b). */
+const mixPose = (a: Pose, b: Pose, k: number): Pose => {
+	const o = {...b};
+	for (const key of Object.keys(b) as (keyof Pose)[]) {
+		const va = a[key];
+		const vb = b[key];
+		if (Array.isArray(va) && Array.isArray(vb)) (o[key] as unknown) = [lerp(va[0], vb[0], k), lerp(va[1], vb[1], k)];
+		else if (typeof va === 'number' && typeof vb === 'number') (o[key] as unknown) = lerp(va, vb, k);
+	}
+	return o;
+};
 
 /** LIE_Y lifts a body lying on its back/front so it rests on the floor instead of sinking into it. */
 const LIE_Y = 0.27;
@@ -106,29 +193,82 @@ const LIE_Y = 0.27;
  * Loops (walk, run, punch...) use t; one-shot actions (fall, trip, roll, sneeze, throw, land...) use
  * `at` so they play from the moment the script says they happen, then hold a natural end pose.
  */
-export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
+export const poseFor = (anim: Anim, t: number, ph: number, at = 99, beats?: number[]): Pose => {
 	const p = basePose(t, ph);
 	const s = Math.sin;
 	switch (anim) {
 		case 'idle': {
-			// alive idle: weight shift, an occasional look around, small fidget
-			p.rotZ = Math.sin(t * 0.45 + ph) * 0.025;
-			p.y = Math.abs(Math.sin(t * 0.45 + ph)) * 0.015;
-			const look = Math.max(0, Math.sin(t * 0.37 + ph * 2.1)) ** 8;
+			// alive idle: weight shifts from foot to foot (hips slide, shoulders counter-tilt), breathing,
+			// a small head bob, an occasional look around and a fidget of the hand
+			const sway = Math.sin(t * 1.05 + ph);
+			p.x = sway * 0.04;
+			p.rotZ = -sway * 0.035;
+			p.headZ += sway * 0.05;
+			p.legL = sway * 0.05;
+			p.legR = -sway * 0.04;
+			p.y = (1 - Math.abs(sway)) * 0.012;
+			p.headX += Math.sin(t * 1.4 + ph) * 0.035;
+			const look = Math.max(0, Math.sin(t * 0.37 + ph * 2.1)) ** 6;
 			p.headY += look * 0.45 * (Math.sin(ph * 5.3) > 0 ? 1 : -1);
-			p.armR = [p.armR[0] - Math.max(0, Math.sin(t * 0.29 + ph)) ** 10 * 0.35, p.armR[1]];
+			const fid = Math.max(0, Math.sin(t * 0.29 + ph)) ** 8;
+			p.armR = [p.armR[0] - fid * 0.5, p.armR[1] - fid * 0.12];
+			p.armL = [p.armL[0] + sway * 0.04, p.armL[1] - Math.max(0, sway) * 0.03];
 			break;
 		}
 		case 'hug': {
-			// arms wrapped around the partner, slow happy sway
-			const k = ss(0, 0.3, at);
-			p.armL = [-1.3 * k, 0.55 * k];
-			p.armR = [-1.3 * k, -0.55 * k];
-			p.rotX = 0.12 * k;
-			p.z = 0.18 * k;
-			p.rotZ = Math.sin(t * 2.2 + ph) * 0.05 * k;
-			p.headZ = 0.18 * k;
-			p.headX = 0.12 * k;
+			// step in and wrap both arms around the partner, then rock together (in time with the partner:
+			// no per-character phase) with two warm squeezes. Bodies stay upright and close but NOT inside
+			// each other: a small lean, and both heads tilt to the same local side so they pass cheek by
+			// cheek (side by side over the shoulder) instead of meeting face-first
+			const k = ss(0, 0.45, at);
+			const sq = Math.max(0, Math.sin(Math.max(0, at - 0.45) * 2.4)) ** 2 * ss(0.45, 0.85, at);
+			const rock = Math.sin(t * 1.7) * k;
+			p.armL = [-1.4 * k, (0.62 + 0.1 * sq) * k];
+			p.armR = [-1.4 * k, -(0.62 + 0.1 * sq) * k];
+			p.rotX = (0.05 + 0.03 * sq) * k;
+			p.z = 0.05 * k;
+			p.rotZ = 0.08 * k + rock * 0.035;
+			p.yaw = rock * 0.04;
+			p.headZ = 0.22 * k;
+			p.headX = 0.04 * k;
+			p.headY = 0.3 * k;
+			p.y = -0.025 * sq;
+			p.squash = 1 - 0.025 * sq;
+			p.legL = 0.1 * k;
+			p.legR = -0.06 * k;
+			break;
+		}
+		case 'shovel': {
+			// clearing snow: bend and scoop, lift, twist and toss to the side, swing back (1.3 s loop)
+			const f = ((t + ph) % 1.3) / 1.3;
+			const scoop = ss(0, 0.35, f) * (1 - ss(0.45, 0.6, f));
+			const lift = ss(0.4, 0.6, f) * (1 - ss(0.82, 1.0, f));
+			const toss = bump(0.58, 0.86, f);
+			p.rotX = 0.42 * scoop + 0.12 * lift;
+			p.y = -0.12 * scoop;
+			p.yaw = 0.55 * toss;
+			p.headY = -0.35 * toss;
+			p.armR = [-0.55 - 0.2 * scoop - 0.75 * lift, -0.12 + 0.35 * toss];
+			p.armL = [-0.75 - 0.15 * scoop - 0.6 * lift, 0.32 + 0.2 * toss];
+			p.legL = -0.32 * scoop + 0.1;
+			p.legR = 0.22 * scoop - 0.05;
+			break;
+		}
+		case 'trudge': {
+			// a slow, heavy walk under a sack over the shoulder: hunched, short dragging steps, the free
+			// hand pressed into the sore lower back, a tired sway
+			const c = t * 4.2 + ph;
+			const w = s(c);
+			p.rotX = 0.32;
+			p.legL = w * 0.36;
+			p.legR = -w * 0.36;
+			p.y = Math.abs(Math.cos(c)) * 0.035 - 0.05;
+			p.rotZ = w * 0.06;
+			p.armR = [-3.0, 0.12]; // hand up beside the head, gripping the sack's neck behind the shoulder
+			p.armL = [0.75, -0.28];
+			p.headX = 0.18;
+			p.headZ = -0.12 + w * 0.04;
+			p.squash = 0.97 + Math.abs(Math.cos(c)) * 0.02;
 			break;
 		}
 		case 'give': {
@@ -190,12 +330,21 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.armL = [-0.25, -0.15];
 			break;
 		case 'walk': {
-			const w = s(t * 9 + ph);
-			p.legL = w * 0.6;
-			p.legR = -w * 0.6;
-			p.armL = [-w * 0.5, -0.06];
-			p.armR = [w * 0.5, 0.06];
-			p.y = Math.abs(Math.cos(t * 9 + ph)) * 0.06;
+			// hips twist with the stride while the head stays on target, a side-to-side weight roll,
+			// a springy double bounce and arms swinging slightly out from the body
+			const c = t * 9 + ph;
+			const w = s(c);
+			p.legL = w * 0.64;
+			p.legR = -w * 0.64;
+			p.armL = [-w * 0.55, -0.1 - Math.abs(w) * 0.04];
+			p.armR = [w * 0.55, 0.1 + Math.abs(w) * 0.04];
+			p.y = Math.abs(Math.cos(c)) * 0.075;
+			p.yaw = w * 0.1;
+			p.headY -= w * 0.09;
+			p.rotZ = Math.sin(c) * 0.04;
+			p.x = Math.sin(c) * 0.025;
+			p.rotX = 0.05;
+			p.headX = -0.03 + Math.cos(2 * c) * 0.025;
 			break;
 		}
 		case 'run': {
@@ -206,6 +355,11 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.armR = [w * 1.0, 0.1];
 			p.y = Math.abs(Math.cos(t * 15 + ph)) * 0.12;
 			p.rotX = 0.2;
+			p.yaw = w * 0.13;
+			p.headY -= w * 0.11;
+			p.rotZ = w * 0.035;
+			p.armL[1] = -0.16;
+			p.armR[1] = 0.16;
 			break;
 		}
 		case 'float':
@@ -230,10 +384,18 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.legR = 0.05 - s(t * 6 + ph) * 0.06;
 			break;
 		}
-		case 'wave':
-			p.armR = [0, 2.55 + s(t * 10) * 0.32];
-			p.headZ = -0.08;
+		case 'wave': {
+			// a friendly wave: the whole body rocks with the hand, a little bounce, head tilted
+			const wv = s(t * 10 + ph);
+			p.armR = [-0.15, 2.55 + wv * 0.34];
+			p.rotZ = -0.04 + wv * 0.03;
+			p.headZ = -0.12 - wv * 0.04;
+			p.y = Math.abs(wv) * 0.025;
+			p.armL = [p.armL[0] - 0.08, -0.12 + wv * 0.03];
+			p.legL = 0.04;
+			p.legR = -0.06;
 			break;
+		}
 		case 'cheer': {
 			const j = Math.abs(s(t * 6 + ph));
 			p.y = j * 0.38;
@@ -244,13 +406,17 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.headX = -0.15;
 			break;
 		}
-		case 'laugh':
+		case 'laugh': {
+			// belly laugh: rocks back, then folds forward on the long beat, hands on the belly
+			const fold = Math.max(0, s(t * 1.6 + ph)) ** 2;
 			p.y = Math.abs(s(t * 11 + ph)) * 0.07;
-			p.headX = -0.22 + s(t * 11 + ph) * 0.06;
-			p.rotX = -0.06;
-			p.armL = [-0.5, -0.25];
-			p.armR = [-0.5, 0.25];
+			p.headX = -0.22 + s(t * 11 + ph) * 0.06 + fold * 0.35;
+			p.rotX = -0.08 + fold * 0.3;
+			p.rotZ = s(t * 2.2 + ph) * 0.05;
+			p.armL = [-0.55 - fold * 0.2, -0.28];
+			p.armR = [-0.55 - fold * 0.2, 0.28];
 			break;
+		}
 		case 'ride': {
 			// on a bike: seated on the saddle, leaning in, hands on the bars, legs pedalling
 			const w = t * 9 + ph;
@@ -280,12 +446,22 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.armL = [-0.25, -0.12];
 			p.armR = [-0.25, 0.12];
 			break;
-		case 'talk':
-			p.headX = s(t * 8 + ph) * 0.06;
-			p.headY = s(t * 2.6 + ph) * 0.14;
-			p.armR = [-0.85 + s(t * 5 + ph) * 0.25, 0.2];
-			p.armL = [-0.2 + s(t * 4 + ph) * 0.1, -0.1];
+		case 'talk': {
+			// conversational gestures: un-looped (three mixed rhythms), the off hand joins on emphasis,
+			// head nods on the beats, the body sways a little toward the listener
+			const g1 = s(t * 3.1 + ph);
+			const g2 = s(t * 4.7 + ph * 1.3);
+			const g3 = s(t * 1.7 + ph * 0.7);
+			const emph = Math.max(0, g3);
+			p.armR = [-0.78 + g1 * 0.28 + g2 * 0.1, 0.16 + g3 * 0.1];
+			p.armL = [-0.22 - emph * 0.6 + g2 * 0.08, -0.1 - emph * 0.14];
+			p.headX = s(t * 7.3 + ph) * 0.05 + Math.max(0, g1) * 0.07;
+			p.headY = g3 * 0.15;
+			p.rotZ = g3 * 0.03;
+			p.yaw = g1 * 0.05;
+			p.y = Math.abs(g2) * 0.015;
 			break;
+		}
 		case 'sad':
 			p.headX = 0.42 + s(t * 1.2 + ph) * 0.03;
 			p.headY = 0;
@@ -300,9 +476,13 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.headX = -0.05;
 			break;
 		case 'point':
-			p.armR = [-1.45, 0.25];
+			// jabbing point: the arm pumps on the words, the body leans in
+			p.armR = [-1.45 + Math.max(0, s(t * 6 + ph)) * 0.12, 0.25];
 			p.headX = -0.04;
+			p.rotX = 0.06;
+			p.yaw = -0.08;
 			p.y = Math.abs(s(t * 7 + ph)) * 0.03;
+			p.armL = [p.armL[0], p.armL[1] - 0.06];
 			break;
 		case 'hold_hands':
 			p.armR = [-0.1, 0.62];
@@ -375,6 +555,10 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			break;
 		}
 		case 'punch': {
+			if (beats && beats.length) {
+				punchOnBeats(p, t, ph, beats);
+				break;
+			}
 			// alternating jabs with hip turn
 			const cyc = 0.42;
 			const n = Math.floor(Math.max(0, at) / cyc);
@@ -555,6 +739,22 @@ export const poseFor = (anim: Anim, t: number, ph: number, at = 99): Pose => {
 			p.headX = -0.25;
 			p.legL = -0.12;
 			p.legR = 0.12;
+			break;
+		}
+		case 'carry': {
+			// walking under something heavy held overhead: short stomping steps, knees bent, a wobble
+			const c = t * 6 + ph;
+			const w = s(c);
+			const tr = s(t * 23 + ph) * 0.03;
+			p.armL = [-2.95 + tr, -0.26];
+			p.armR = [-2.95 - tr, 0.26];
+			p.legL = w * 0.42;
+			p.legR = -w * 0.42;
+			p.y = -0.05 + Math.abs(Math.cos(c)) * 0.04;
+			p.rotZ = w * 0.06;
+			p.rotX = -0.05;
+			p.headX = -0.2;
+			p.squash = 0.97 + Math.abs(Math.cos(c)) * 0.03;
 			break;
 		}
 		case 'phone':
@@ -757,8 +957,79 @@ const SmokeHead: React.FC<{t: number; eyeY: number}> = ({t, eyeY}) => (
 		))}
 	</group>
 );
-const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; mouthY: number; t: number}> = ({list, hair, accent, mouthY, t}) => (
+/** Brand-new 3D dentures (accessory 'teeth'): a dark open mouth, pink gums and two rows of big glossy
+ * teeth hugging the face, with a cartoon gleam that pings on the corner. */
+const Dentures: React.FC<{y: number; t: number}> = ({y, t}) => {
+	const up = 8;
+	const lo = 7;
+	const R = HEAD_R + 0.01;
+	const ping = Math.max(0, Math.sin(t * 2.4)) ** 6;
+	return (
+		<group position={[0, y, 0]}>
+			<mesh>
+				<cylinderGeometry args={[HEAD_R + 0.004, HEAD_R + 0.004, 0.17, 32, 1, true, -0.55, 1.1]} />
+				<meshStandardMaterial color="#3A0E14" roughness={0.8} side={2} />
+			</mesh>
+			<mesh position={[0, 0.07, 0]}>
+				<cylinderGeometry args={[R + 0.008, R + 0.008, 0.035, 32, 1, true, -0.55, 1.1]} />
+				<meshStandardMaterial color="#F08AA0" roughness={0.5} side={2} />
+			</mesh>
+			{Array.from({length: up}, (_, i) => {
+				const a = -0.47 + (i / (up - 1)) * 0.94;
+				const big = i === 3 || i === 4 ? 1.12 : 1;
+				return (
+					<mesh key={`u${i}`} position={[Math.sin(a) * R, 0.025 - (big - 1) * 0.03, Math.cos(a) * R]} rotation={[0, a, 0]} scale={[1, big, 1]}>
+						<boxGeometry args={[0.052, 0.07, 0.03]} />
+						<meshPhysicalMaterial color="#FFFFFF" roughness={0.12} clearcoat={1} clearcoatRoughness={0.05} emissive="#FFFFFF" emissiveIntensity={0.12} />
+					</mesh>
+				);
+			})}
+			{Array.from({length: lo}, (_, i) => {
+				const a = -0.4 + (i / (lo - 1)) * 0.8;
+				return (
+					<mesh key={`l${i}`} position={[Math.sin(a) * (R - 0.004), -0.045, Math.cos(a) * (R - 0.004)]} rotation={[0, a, 0]}>
+						<boxGeometry args={[0.05, 0.052, 0.028]} />
+						<meshPhysicalMaterial color="#F8F6F0" roughness={0.15} clearcoat={1} emissive="#FFFFFF" emissiveIntensity={0.08} />
+					</mesh>
+				);
+			})}
+			<group position={[0.12, 0.06, R + 0.05]} rotation={[0, 0, t * 1.5]} scale={0.4 + ping * 0.9}>
+				{[0, Math.PI / 2].map((r) => (
+					<mesh key={r} rotation={[0, 0, r]}>
+						<boxGeometry args={[0.16, 0.022, 0.005]} />
+						<meshBasicMaterial color="#FFFFFF" transparent opacity={0.35 + ping * 0.65} />
+					</mesh>
+				))}
+			</group>
+		</group>
+	);
+};
+/** Upright piano (held prop 'piano', carried overhead with 'lift' / 'carry'): bottom at local y 0. */
+export const Piano: React.FC = () => (
 	<group>
+		<Box size={[1.9, 1.25, 0.7]} color="#1B1B1F" position={[0, 0.72, -0.05]} r={0.05} roughness={0.25} />
+		<Box size={[2.0, 0.08, 0.78]} color="#2A2A30" position={[0, 1.38, -0.05]} r={0.03} roughness={0.2} />
+		<Box size={[1.9, 0.12, 0.42]} color="#1B1B1F" position={[0, 0.62, 0.45]} r={0.03} roughness={0.25} />
+		<Box size={[1.7, 0.05, 0.28]} color="#F7F5EE" position={[0, 0.7, 0.5]} r={0.01} />
+		{Array.from({length: 12}, (_, i) => (
+			<Box key={i} size={[0.06, 0.05, 0.16]} color="#111114" position={[-0.76 + i * 0.14 + (i % 3 === 2 ? 0.04 : 0), 0.74, 0.44]} r={0.01} />
+		))}
+		<Box size={[0.5, 0.36, 0.04]} color="#3A2A1C" position={[0, 1.0, 0.31]} r={0.02} />
+		{[-0.85, 0.85].map((x) => (
+			<group key={x}>
+				<Box size={[0.12, 0.1, 0.12]} color="#1B1B1F" position={[x, 0.05, 0.45]} r={0.03} />
+				<Box size={[0.1, 0.48, 0.1]} color="#1B1B1F" position={[x, 0.3, 0.45]} r={0.03} />
+			</group>
+		))}
+		<mesh position={[0.6, 0.7, 0.3]}>
+			<sphereGeometry args={[0.03, 8, 6]} />
+			<meshStandardMaterial color="#E8C25A" metalness={0.8} roughness={0.2} />
+		</mesh>
+	</group>
+);
+const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; mouthY: number; t: number; skin?: string}> = ({list, hair, accent, mouthY, t, skin = '#F2D3B1'}) => (
+	<group>
+		<XmasHead list={list} skin={skin} hr={HEAD_R} cy={HEAD_CY} hh={HEAD_HALF} t={t} />
 		{list.includes('smoke') ? <SmokeHead t={t} eyeY={rowY(116)} /> : null}
 		{list.includes('glasses') || list.includes('sunglasses')
 			? [-1, 1].map((sd) => (
@@ -783,6 +1054,7 @@ const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; m
 				<HB size={[0.08, 0.3, 0.3]} color={hair} position={[HEAD_R - 0.02, HEAD_CY - 0.13, 0.06]} r={0.04} />
 			</group>
 		) : null}
+		{list.includes('teeth') ? <Dentures y={rowY(mouthY) - 0.005} t={t} /> : null}
 		{list.includes('headband') ? (
 			<mesh position={[0, HEAD_CY + 0.19, 0]}>
 				<cylinderGeometry args={[HEAD_R + 0.02, HEAD_R + 0.02, 0.08, 32, 1, true]} />
@@ -826,6 +1098,7 @@ const HeadAccessories: React.FC<{list: string[]; hair: string; accent: string; m
 );
 const BodyAccessories: React.FC<{list: string[]; accent: string; t: number; ph: number}> = ({list, accent, t, ph}) => (
 	<group>
+		<XmasBody list={list} stud={STUD} />
 		{list.includes('cape') ? (
 			<group position={[0, 4 * STUD - 0.05, -STUD / 2 - 0.04]} rotation={[0.12 + Math.sin(t * 2.4 + ph) * 0.06, 0, 0]}>
 				<Box size={[2 * STUD + 0.1, 2.9 * STUD, 0.05]} color={accent} position={[0, -1.45 * STUD, 0]} r={0.02} />
@@ -845,64 +1118,6 @@ const BodyAccessories: React.FC<{list: string[]; accent: string; t: number; ph: 
 		) : null}
 	</group>
 );
-
-/** A bicycle ridden by the character (held prop 'bike' + anim 'ride'): spoked wheels that spin while
- * the rider moves, a tube frame, saddle, bars and a turning crank. */
-const Bike: React.FC<{t: number; moving: boolean; color: string}> = ({t, moving, color}) => {
-	const spin = moving ? t * 9 : 0;
-	const tube = (a: [number, number, number], b: [number, number, number], r = 0.045, c = color) => {
-		const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-		const len = Math.hypot(d[0], d[1], d[2]);
-		const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(d[0] / len, d[1] / len, d[2] / len));
-		return (
-			<mesh position={[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]} quaternion={q} castShadow>
-				<cylinderGeometry args={[r, r, len, 10]} />
-				<meshStandardMaterial color={c} roughness={0.35} metalness={0.3} />
-			</mesh>
-		);
-	};
-	const wheel = (z: number) => (
-		<group position={[0, 0.55, z]} rotation={[spin, 0, 0]}>
-			<mesh rotation={[0, Math.PI / 2, 0]} castShadow>
-				<torusGeometry args={[0.52, 0.065, 10, 32]} />
-				<meshStandardMaterial color="#1E1E22" roughness={0.8} />
-			</mesh>
-			{Array.from({length: 8}, (_, k) => (
-				<mesh key={k} rotation={[(k / 8) * Math.PI, 0, 0]}>
-					<cylinderGeometry args={[0.012, 0.012, 1.0, 6]} />
-					<meshStandardMaterial color="#C9CDD2" metalness={0.6} roughness={0.3} />
-				</mesh>
-			))}
-		</group>
-	);
-	const crank: [number, number, number] = [0, 0.6, 0.05];
-	return (
-		<group>
-			{wheel(-0.95)}
-			{wheel(0.95)}
-			{tube([0, 0.55, -0.95], crank)}
-			{tube(crank, [0, 1.22, -0.3])}
-			{tube([0, 1.22, -0.3], [0, 1.32, 0.62])}
-			{tube(crank, [0, 1.32, 0.62])}
-			{tube([0, 1.32, 0.62], [0, 0.55, 0.95])}
-			{tube([0, 0.55, -0.95], [0, 1.22, -0.3], 0.035)}
-			{tube([0, 1.32, 0.62], [0, 1.6, 0.58], 0.04, '#2B2B2E')}
-			{tube([-0.35, 1.6, 0.58], [0.35, 1.6, 0.58], 0.035, '#2B2B2E')}
-			<mesh position={[0, 1.3, -0.33]} scale={[0.17, 0.06, 0.28]} castShadow>
-				<sphereGeometry args={[1, 14, 10]} />
-				<meshStandardMaterial color="#1E1E22" roughness={0.7} />
-			</mesh>
-			<group position={crank} rotation={[spin, 0, 0]}>
-				{[-1, 1].map((sd) => (
-					<mesh key={sd} position={[sd * 0.14, sd * 0.16, 0]}>
-						<boxGeometry args={[0.18, 0.05, 0.1]} />
-						<meshStandardMaterial color="#2B2B2E" />
-					</mesh>
-				))}
-			</group>
-		</group>
-	);
-};
 
 export type CharacterProps = {
 	character: Character;
@@ -928,20 +1143,49 @@ export type CharacterProps = {
 export const TAG_Y = 3.42;
 export const TAG_H = 0.7;
 
+/** turning to stone: a cracked grey crust that grows up a body part (k = 0..1 of that part) */
+let stoneMat: THREE.MeshStandardMaterial | null = null;
+const StoneCrust: React.FC<{k: number; size: [number, number, number]; bottom: [number, number, number]}> = ({k, size, bottom}) => {
+	if (k <= 0) return null;
+	if (!stoneMat) {
+		const tex = surfaceTexture('concrete', '#8F8C86', 1, 1);
+		stoneMat = new THREE.MeshStandardMaterial({color: tex ? '#FFFFFF' : '#8F8C86', map: tex ?? undefined, roughness: 1});
+	}
+	const g = Math.min(1, k);
+	return (
+		<group position={bottom} scale={[1, g, 1]}>
+			<mesh geometry={roundedBox(size[0], size[1], size[2], 0.03)} material={stoneMat} position={[0, size[1] / 2, 0]} castShadow receiveShadow />
+		</group>
+	);
+};
+
 export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, p, index, showTag = true, shotStart = 0, lookTarget, reachTargets, talking = false}) => {
 	const ph = index * 1.7 + character.id.length * 0.61;
 	// a timeline lets one shot hold a sequence of actions (stance -> strike -> recoil ...)
 	let anim = actor.anim;
 	let start = actor.animStart ?? shotStart;
+	let prev: Anim | null = null;
+	let prevStart = start;
 	for (const e of actor.animTimeline ?? []) {
 		if (t >= e.t) {
+			prev = anim;
+			prevStart = start;
 			anim = e.anim;
 			start = e.t;
 		}
 	}
 	// frozen actors hold the pose they had when the ice hit
-	const tt = actor.frozen ? start + 0.4 : t;
-	const pose = poseFor(anim, tt, ph, tt - start);
+	// turning to stone (stoneAt): the crust climbs legs -> torso -> arms over 2.4 s, then the pose locks (cut to a stone-coloured
+	// copy of the character for the finished statue, so the frozen face still reads)
+	const stoneK = actor.stoneAt !== undefined ? Math.max(-1, (t - actor.stoneAt) / 2.4) : -1;
+	const part = (a0: number, a1: number) => (stoneK < a0 ? 0 : (stoneK - a0) / (a1 - a0));
+	const tt = actor.frozen ? start + 0.4 : stoneK >= 1 ? (actor.stoneAt as number) + 2.4 : t;
+	let pose = poseFor(anim, tt, ph, tt - start, actor.beats);
+	// a change of action eases from the old pose into the new one (no robotic snap); hits blend fast
+	if (prev && prev !== anim && !actor.frozen) {
+		const bl = SNAPPY.has(anim) ? 0.1 : 0.3;
+		if (tt - start < bl) pose = mixPose(poseFor(prev, tt, ph, tt - prevStart, actor.beats), pose, easeInOut((tt - start) / bl));
+	}
 	const flip = actor.flip ? -1 : 1;
 	let armL = flip === 1 ? pose.armL : ([pose.armR[0], -pose.armR[1]] as [number, number]);
 	let armR = flip === 1 ? pose.armR : ([pose.armL[0], -pose.armL[1]] as [number, number]);
@@ -959,7 +1203,22 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 		if (held === 'shield' && !['strike', 'cast', 'throw', 'hit', 'fall', 'roll'].includes(anim)) armL = [-1.25, -0.25];
 	}
 
-	const pos = actorPos(actor, t, p);
+	const pos = [...actorPos(actor, t, p)] as [number, number, number];
+	// flying (seated high in the air: the sleigh and its passengers): a slow glide that rises and dips,
+	// the nose pitching up while climbing and easing over each swell; identical for everyone aboard
+	// (world time, no phase) so passengers stay in their seats. Pitch turns about the local X axis,
+	// which is the axis seat-mates sit along, so they stay level with each other
+	let flyPitch = 0;
+	if (anim === 'sit' && pos[1] > 2.5) {
+		const air = Math.min(1, (pos[1] - 2.5) / 3);
+		pos[1] += Math.sin(t * 2.0) * 0.22 * air;
+		flyPitch = -Math.cos(t * 2.0) * 0.06 * air;
+		const pa = actor.path;
+		if (pa && pa.to[1] - pa.from[1] > 1 && t >= pa.start && t <= pa.end) {
+			const u = (t - pa.start) / Math.max(0.01, pa.end - pa.start);
+			flyPitch -= 0.2 * Math.sin(Math.PI * Math.min(1, u * 1.4));
+		}
+	}
 	// hand contact: aim each arm at its target from the shoulder; if the target is closer than the
 	// arm, drop the arm so the hand LANDS on the point (no hand sinking into the other body)
 	if (reachTargets && reachTargets.w > 0) {
@@ -1060,10 +1319,12 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 		character.face,
 	);
 	const outfit: Outfit = {skin: character.skin, shirt: character.shirt, shirt2: character.shirt2, shirtStyle: character.shirtStyle, shirtLogo: character.shirtLogo, pants: character.pants, pantsStyle: character.pantsStyle};
-	const acc = character.accessories ?? [];
+	const acc = actor.wear?.length ? [...(character.accessories ?? []), ...actor.wear] : character.accessories ?? [];
 	const accent = character.shirt2 ?? character.shirt;
 	const holding = (actor.propFrom === undefined || t >= actor.propFrom) && (actor.propUntil === undefined || t < actor.propUntil);
-	const prop = holding ? actor.prop : 'none';
+	// overhead loads (a car, a piano) are only up there while someone is lifting / carrying them
+	const overhead = actor.prop === 'car' || actor.prop === 'piano';
+	const prop = holding && (!overhead || anim === 'lift' || anim === 'carry') ? actor.prop : 'none';
 
 	const tagText = useMemo(() => {
 		if (!actor.tag) return null;
@@ -1081,7 +1342,14 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 
 	return (
 		<group position={pos} rotation={[0, actor.rotY, 0]} scale={Math.max(0.0001, scale)}>
-			{prop === 'bike' ? <Bike t={t} moving={Boolean(actor.to || actor.path)} color={character.shirt2 ?? '#D7263D'} /> : null}
+			<group rotation={[flyPitch, 0, 0]}>
+			{/* riding in Santa's sleigh: seated on the left of the bench, the reindeer team ahead */}
+			{prop === 'sleigh' ? (
+				<group position={[0.5, -1.1, 0.35]}>
+					<Sleigh t={t} fly={Boolean(actor.to || actor.path)} />
+				</group>
+			) : null}
+			{prop === 'bike' ? <BikeModel t={t} moving={Boolean(actor.to || actor.path)} color={character.shirt2 ?? '#D7263D'} /> : null}
 			{/* rotation happens around (0, pivotY): feet for falls, the tucked centre for rolls */}
 			<group position={[pose.x, pose.y + pose.pivotY, pose.z]} rotation={[pose.rotX, pose.yaw, pose.rotZ]}>
 			<group position={[0, -pose.pivotY, 0]} scale={[1, pose.squash, 1]}>
@@ -1089,16 +1357,51 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 				<group position={[0, 3 * STUD, 0]} scale={[1, pose.breathe, 1]}>
 					{/* textured shirt (shirt-template style: fabric, seams, pockets, prints per face) */}
 					<mesh geometry={roundedBox(2 * STUD, 2 * STUD, STUD, 0.035)} material={torsoMaterials(outfit)} castShadow receiveShadow />
+					<StoneCrust k={part(0.3, 0.6)} size={[2 * STUD + 0.05, 2 * STUD + 0.05, STUD + 0.05]} bottom={[0, -STUD - 0.025, 0]} />
 				</group>
 				<BodyAccessories list={acc} accent={accent} t={t} ph={ph} />
+				{prop === 'sack' ? (
+					<group position={[0.42, 2.55, -0.62]} rotation={[0.25, 0, -0.25 + Math.sin(t * 4.2 + ph) * 0.05]}>
+						<mesh scale={[0.72, 0.85, 0.6]} castShadow>
+							<sphereGeometry args={[1, 18, 14]} />
+							<meshStandardMaterial color="#9C7650" roughness={1} />
+						</mesh>
+						<mesh position={[-0.1, 0.85, 0.05]}>
+							<cylinderGeometry args={[0.14, 0.24, 0.3, 10]} />
+							<meshStandardMaterial color="#8A6640" roughness={1} />
+						</mesh>
+						<mesh position={[-0.1, 0.75, 0.05]} rotation={[Math.PI / 2, 0, 0]}>
+							<torusGeometry args={[0.2, 0.04, 6, 14]} />
+							<meshStandardMaterial color="#D62828" />
+						</mesh>
+						{[[-0.3, 0.6], [0.25, 0.7], [0.05, 0.95]].map(([x, y], k) => (
+							<Present key={k} position={[x, y, 0.1]} size={0.3} color={['#3A86FF', '#2D9B4E', '#F2C14E'][k]} rotY={k} />
+						))}
+					</group>
+				) : null}
+				{anim === 'shovel' && prop === 'shovel'
+					? Array.from({length: 7}, (_, k) => {
+							const f = ((tt + ph) % 1.3) / 1.3;
+							const u = (f - 0.68) / 0.3;
+							if (u <= 0 || u >= 1) return null;
+							const spread = (k - 3) * 0.12;
+							return (
+								<mesh key={k} position={[0.9 + u * (1.8 + Math.abs(spread)), 1.2 + u * 1.6 - u * u * 2.6, 0.9 + spread * 2 - u * 0.3]} scale={0.14 + (k % 3) * 0.05}>
+									<sphereGeometry args={[1, 8, 6]} />
+									<meshStandardMaterial color="#F7FAFD" roughness={1} transparent opacity={1 - u * 0.6} />
+								</mesh>
+							);
+						})
+					: null}
 				{/* head: rounded can + curved face decal */}
 				<group position={[0, NECK_Y, 0]} rotation={[pose.headX, pose.headY, pose.headZ]}>
 					<Can r={HEAD_R} h={HEAD_HALF} c={0.09} color={skin} position={[0, HEAD_CY, 0]} />
+					{/* the face stays readable: a finished statue is a stone-coloured character */}
 					<mesh geometry={faceGeo()} position={[0, HEAD_CY - 0.01, 0]}>
 						<meshStandardMaterial map={face} transparent roughness={PLASTIC} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
 					</mesh>
 					<Hair style={character.hairStyle} color={character.hair} shirt={character.shirt} />
-					<HeadAccessories list={acc} hair={character.hair} accent={accent} mouthY={faceStyle(character.face).mouthY} t={t} />
+					<HeadAccessories list={acc} hair={character.hair} accent={accent} mouthY={faceStyle(character.face).mouthY} t={t} skin={skin} />
 				</group>
 				{/* arms: 1 x 2 x 1 studs, sleeve over skin (shoulder pivot 0.1 below the top) */}
 				{([
@@ -1108,6 +1411,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					<group key={i} position={[x, 4 * STUD - 0.1, 0]} rotation={[arm[0], 0, arm[1]]}>
 						<mesh geometry={roundedBox(STUD, 1.22 * STUD, STUD, 0.035)} material={sleeveMaterials(outfit)} position={[0, 0.1 - 0.61 * STUD, 0]} castShadow receiveShadow />
 						<HB size={[STUD - 0.005, 0.78 * STUD, STUD - 0.005]} color={skin} position={[0, 0.1 - 1.22 * STUD - 0.39 * STUD, 0]} r={0.035} />
+						<StoneCrust k={part(0.45, 0.75)} size={[STUD + 0.05, 2 * STUD + 0.05, STUD + 0.05]} bottom={[0, 0.1 - 2 * STUD - 0.025, 0]} />
 						{actor.handFx && actor.handFx !== 'none' ? <HandFx type={actor.handFx} t={t} seed={i + index * 3} /> : null}
 						{i === 1 && prop === 'phone' ? (
 							<group position={[0, -1.0, 0.16]}>
@@ -1141,6 +1445,24 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 										</mesh>
 									);
 								})}
+							</group>
+						) : null}
+						{i === 1 && prop === 'letter' ? (
+							<group position={[0, -1.08, 0.22]} rotation={[-0.3, 0, 0.1]}>
+								<Box size={[0.42, 0.28, 0.02]} color="#FFF8E7" r={0.01} />
+								<Box size={[0.08, 0.08, 0.03]} color="#D62828" position={[0, 0, 0.012]} r={0.02} />
+							</group>
+						) : null}
+						{i === 1 && prop === 'present' ? <Present position={[-0.2, -1.32, 0.3]} size={0.5} color="#D62828" /> : null}
+						{i === 1 && prop === 'shovel' ? (
+							<group position={[0, -1.05, 0.15]} rotation={[0.55, 0, 0]}>
+								<mesh position={[0, -0.45, 0]}>
+									<cylinderGeometry args={[0.04, 0.04, 1.3, 8]} />
+									<meshStandardMaterial color="#8A5A36" roughness={0.7} />
+								</mesh>
+								<Box size={[0.2, 0.08, 0.08]} color="#1B1B1F" position={[0, 0.2, 0]} r={0.03} />
+								<Box size={[0.55, 0.45, 0.05]} color="#D62828" position={[0, -1.25, 0.06]} rotation={[0.35, 0, 0]} r={0.03} />
+								<Box size={[0.5, 0.12, 0.2]} color="#F7FAFD" position={[0, -1.4, 0.18]} r={0.06} />
 							</group>
 						) : null}
 						{i === 1 && prop === 'umbrella' ? (
@@ -1272,6 +1594,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					<group key={i} position={[x, 2 * STUD, 0]} rotation={[rot, 0, 0]}>
 						<mesh geometry={roundedBox(STUD - 0.004, 2 * STUD - 0.12, STUD, 0.035)} material={legMaterials(outfit)} position={[0, -STUD + 0.06, 0]} castShadow receiveShadow />
 						<HB size={[STUD - 0.004, 0.14, STUD + 0.02]} color="#2A2D34" position={[0, -2 * STUD + 0.07, 0.01]} r={0.03} />
+						<StoneCrust k={part(0, 0.35)} size={[STUD + 0.05, 2 * STUD + 0.05, STUD + 0.06]} bottom={[0, -2 * STUD - 0.025, 0]} />
 					</group>
 				))}
 			</group>
@@ -1280,6 +1603,11 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 			{prop === 'car' ? (
 				<group position={[0, 2.95 + pose.y, 0]} scale={0.42} rotation={[0, Math.PI / 2, 0]}>
 					<Car position={[0, 0, 0]} color="#3D7DD8" lighting="day" lights={false} />
+				</group>
+			) : null}
+			{prop === 'piano' ? (
+				<group position={[0, 3.02 + pose.y, 0]} rotation={[0, 0, pose.rotZ * 0.6]}>
+					<Piano />
 				</group>
 			) : null}
 			{prop === 'jar' ? (
@@ -1311,6 +1639,7 @@ export const BlockyCharacter: React.FC<CharacterProps> = ({character, actor, t, 
 					</sprite>
 				</group>
 			) : null}
+			</group>
 		</group>
 	);
 };
